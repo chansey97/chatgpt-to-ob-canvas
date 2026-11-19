@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chatgpt-to-ob-canvas"
+dynamic = ["version"]
+description = "Convert ChatGPT Exporter conversations into an Obsidian Canvas"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[project.scripts]
+chatgpt-to-ob-canvas = "chatgpt_to_ob_canvas.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "chatgpt_to_ob_canvas.__version__"}
