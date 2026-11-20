@@ -12,6 +12,33 @@ from tests.support import conversation, raw_for, sample
 
 
 class LoadTests(unittest.TestCase):
+    def test_zip_keeps_timestamp_colons_in_member_names(self):
+        name = "ChatGPT-2026-10-16T21:28:17.464Z-构建对话树.json"
+        conv = conversation([("U", "root", "user")])
+        data = json.dumps(conv, ensure_ascii=False).encode("utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "export.zip"
+            with ZipFile(path, "w") as archive:
+                archive.writestr(name, data)
+                archive.writestr("assets/unused:1.txt", b"unused")
+            extracted = Path(tmp) / "extracted"
+            extracted.mkdir()
+            (extracted / name.replace(":", "_")).write_bytes(data)
+            raw = load(path)
+            self.assertEqual(raw["members"], {name, "assets/unused:1.txt"})
+            self.assertEqual(raw["conversations"], load(extracted)["conversations"])
+            self.assertEqual(raw["conversations"], {"chat": conv})
+
+    def test_zip_members_must_still_be_relative(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "export.zip"
+            for name in ["../bad.json", "/bad.json", "C:bad.json", "C:/bad.json", "dir/../bad.json"]:
+                with self.subTest(name=name):
+                    with ZipFile(path, "w") as archive:
+                        archive.writestr(name, "{}")
+                    with self.assertRaisesRegex(ValueError, "无效的包内相对路径"):
+                        load(path)
+
     def test_zip_and_directory_have_the_same_conversations_and_members(self):
         path = sample(7)
         with tempfile.TemporaryDirectory() as tmp, ZipFile(path) as archive:

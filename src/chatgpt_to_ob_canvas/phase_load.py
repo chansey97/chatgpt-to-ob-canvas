@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from .assets import check_relative, open_archive, open_member
+from .assets import check_member_name, open_archive, open_member
 
 
 def load(input_path):
@@ -13,7 +13,7 @@ def load(input_path):
         else:
             members = {info.filename for info in archive.infolist() if not info.is_dir()}
         for name in sorted(members):
-            check_relative(name)
+            check_member_name(name)
             if "/" in name or not name.lower().endswith(".json"):
                 continue
             with open_member(path, archive, name) as stream:

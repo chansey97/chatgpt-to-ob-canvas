@@ -120,3 +120,15 @@ class CliTests(unittest.TestCase):
             self.assertFalse((work / "outside.txt").exists())
             write(raw, {}, {"U.md": "正文"}, {"used.txt"}, output)
             self.assertEqual({p.name for p in output.iterdir()}, {CANVAS_NAME, "U.md", "used.txt"})
+
+    def test_zip_resource_must_have_a_valid_output_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "export.zip"
+            name = "assets/image:1.png"
+            with ZipFile(path, "w") as archive:
+                archive.writestr(name, b"image")
+            raw = {"input_path": path, "members": {name}}
+            output = Path(tmp) / "output"
+            with self.assertRaisesRegex(ValueError, "无效的包内相对路径"):
+                write(raw, {}, {}, {name}, output)
+            self.assertEqual(list(output.iterdir()), [])

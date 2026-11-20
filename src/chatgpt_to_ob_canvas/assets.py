@@ -10,11 +10,17 @@ from urllib.parse import quote, unquote
 from zipfile import ZipFile
 
 
-def check_relative(name: str):
-    """Accept only portable file paths relative to the package root."""
+def check_member_name(name: str):
+    """Check a package-relative name. ZIP keys can contain timestamp colons."""
     parts = name.split("/")
-    if (any(part in {"", ".", ".."} for part in parts) or "\\" in name or ":" in name
-            or (os.name == "nt" and any(_reserved(part) for part in parts))):
+    if any(part in {"", ".", ".."} for part in parts) or "\\" in name or PureWindowsPath(name).drive:
+        raise ValueError(f"无效的包内相对路径：{name!r}")
+
+
+def check_relative(name: str):
+    """Accept a package path that will also be used as a local filename or vault path."""
+    check_member_name(name)
+    if ":" in name or (os.name == "nt" and any(_reserved(part) for part in name.split("/"))):
         raise ValueError(f"无效的包内相对路径：{name!r}")
 
 
@@ -29,7 +35,10 @@ def open_archive(path: Path):
 
 
 def open_member(path: Path, archive: ZipFile | None, name: str):
-    check_relative(name)
+    if archive is None and os.name == "nt":
+        check_relative(name)
+    else:
+        check_member_name(name)
     if archive is not None:
         return archive.open(name)
     member = path / name

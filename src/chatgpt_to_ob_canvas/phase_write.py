@@ -29,6 +29,7 @@ def write(raw, canvas, files, resources, output_path):
             for name in sorted(resources):
                 if name not in raw["members"]:
                     raise ValueError(f"资源未登记在输入包中：{name}")
+                check_relative(name)
                 with open_member(path, archive, name) as source:
                     target = stage / name
                     if not target.resolve().is_relative_to(stage.resolve()):
