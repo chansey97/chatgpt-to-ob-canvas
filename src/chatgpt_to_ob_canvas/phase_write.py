@@ -14,7 +14,7 @@ def write(raw, canvas, files, resources, output_path):
     output = Path(output_path)
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
-        raise ValueError(f"输出目录非空：{output}")
+        raise ValueError(f"Output directory is not empty: {output}")
     path = Path(raw["input_path"])
     with TemporaryDirectory(dir=output) as tmp:
         stage = Path(tmp)
@@ -28,12 +28,12 @@ def write(raw, canvas, files, resources, output_path):
         with open_archive(path) as archive:
             for name in sorted(resources):
                 if name not in raw["members"]:
-                    raise ValueError(f"资源未登记在输入包中：{name}")
+                    raise ValueError(f"Resource is not listed in the input package: {name}")
                 check_relative(name)
                 with open_member(path, archive, name) as source:
                     target = stage / name
                     if not target.resolve().is_relative_to(stage.resolve()):
-                        raise ValueError(f"资源路径超出输出目录：{name}")
+                        raise ValueError(f"Resource path is outside the output directory: {name}")
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with target.open("xb") as dest:
                         shutil.copyfileobj(source, dest)
@@ -41,7 +41,7 @@ def write(raw, canvas, files, resources, output_path):
         # Stage inside the empty output directory, then publish the Canvas last.
         # A competing conversion sees the stage and cannot overwrite this one.
         if any(item.resolve() != stage.resolve() for item in output.iterdir()):
-            raise ValueError(f"输出目录非空：{output}")
+            raise ValueError(f"Output directory is not empty: {output}")
         with ExitStack() as rollback:
             for item in sorted(stage.iterdir(), key=lambda p: p.name == CANVAS_NAME):
                 destination = output / item.name

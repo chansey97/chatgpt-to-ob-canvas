@@ -48,7 +48,7 @@ class SampleRenderTests(unittest.TestCase):
         for (name, path, node), line in zip([(cat, cat_path, first), (lion, lion_path, first),
                                              ("cat(1).png", cat_path, second)], lines):
             source, ids = next(iter(node.messages.items()))
-            for detail in ["WARNING", source, ids[0], name, path, "类型", "字节数", "宽高"]:
+            for detail in ["WARNING", source, ids[0], name, path, "image type", "size in bytes", "width", "height"]:
                 self.assertIn(detail, line)
 
     def test_r08_markdown_math_missing_files_and_folded_extractions(self):
@@ -56,7 +56,7 @@ class SampleRenderTests(unittest.TestCase):
         self.assertFalse(resources)
         all_text = "\n".join(cards.values())
         for name in ["Essence Pattern.pdf", "sample-note.md", "ctoc-r08-result.md"]:
-            self.assertIn(name + "（原件未包含在导出包中）", all_text)
+            self.assertIn(name + " (original file not included in the export)", all_text)
         visible = "\n".join(line for line in all_text.splitlines() if not line.startswith(">"))
         for piece in ["# CTOC Markdown 上传样本", "- 第一项：alpha", "| 苹果 | 2 |",
                       "$$\na^2 + b^2 = c^2\n$$", '```python\nprint("CTOC-MD-01")\n```']:
@@ -126,7 +126,7 @@ class RenderTests(unittest.TestCase):
         self.assertIn(example, body)
         self.assertIn(web, body)
         self.assertIn('A B(1).pdf [原件](assets/A%20B%281%29.pdf "文档")', body)
-        self.assertIn("absent.docx（原件未包含在导出包中）", body)
+        self.assertIn("absent.docx (original file not included in the export)", body)
         self.assertEqual(resources, {"assets/A B(1).pdf"})
 
     def test_missing_ambiguous_and_id_matches_are_type_checked(self):
@@ -138,8 +138,8 @@ class RenderTests(unittest.TestCase):
         body, resources = one_reply(fields, ["assets/file-123-version.pdf", "assets/file-123.png",
                                              "assets/file-12.jpg", "a/same.pdf", "b/same.pdf"])
         self.assertIn("[note.pdf](assets/file-123-version.pdf)", body)
-        self.assertIn("same.pdf（无法唯一定位原件）", body)
-        self.assertIn("absent.pdf（原件未包含在导出包中）", body)
+        self.assertIn("same.pdf (no unique match for the original file)", body)
+        self.assertIn("absent.pdf (original file not included in the export)", body)
         self.assertEqual(resources, {"assets/file-123-version.pdf"})
 
     def test_resources_in_thoughts_reference_links_and_quoted_code(self):
@@ -171,7 +171,7 @@ class RenderTests(unittest.TestCase):
             with self.subTest(parts=len(parts)), redirect_stderr(io.StringIO()) as warnings:
                 body, _ = one_reply({"content": {"content_type": "multimodal_text", "parts": parts},
                                      "metadata": {"attachments": attachments}}, ["assets/a.png", "assets/b.png"])
-                self.assertIn("x.png（无法唯一定位原件）", body)
+                self.assertIn("x.png (no unique match for the original file)", body)
                 self.assertNotIn("![x.png]", body)
                 self.assertEqual(warnings.getvalue(), "")
 
@@ -179,7 +179,7 @@ class RenderTests(unittest.TestCase):
         body, _ = one_reply({"content": {"content_type": "new_type", "data": [1, 2]}})
         self.assertIn('```json\n{\n  "content_type": "new_type"', body)
         body, _ = one_reply({"content": {"content_type": "text", "parts": []}})
-        self.assertIn("> （无正文）", body)
+        self.assertIn("> (No content)", body)
         body, resources = one_reply({"channel": "analysis", "content": {"content_type": "multimodal_text", "parts": [
             {"content_type": "audio_asset_pointer", "audio_asset_pointer": "assets/sound.wav"}, "尾声"]}},
             ["assets/sound.wav"])

@@ -36,7 +36,7 @@ class LoadTests(unittest.TestCase):
                 with self.subTest(name=name):
                     with ZipFile(path, "w") as archive:
                         archive.writestr(name, "{}")
-                    with self.assertRaisesRegex(ValueError, "无效的包内相对路径"):
+                    with self.assertRaisesRegex(ValueError, "Invalid package-relative path"):
                         load(path)
 
     def test_zip_and_directory_have_the_same_conversations_and_members(self):
@@ -90,7 +90,7 @@ class BuildTests(unittest.TestCase):
         with redirect_stderr(io.StringIO()) as warnings:
             root, = build_turns(raw)
         warning, = warnings.getvalue().splitlines()
-        for term in ["WARNING", "chat", "A", "log", "end"]:
+        for term in ["WARNING", "chat", "A", "skipping non-user continuations", "log", "end"]:
             self.assertIn(term, warning)
         reply, = root.children[0].children
         self.assertEqual(reply.messages["chat"], ["A"])
@@ -101,5 +101,5 @@ class BuildTests(unittest.TestCase):
     def test_non_user_fork_reports_source_and_parent(self):
         raw = raw_for(conversation([("U", "root", "user"), ("A", "U", "assistant"),
                                     ("B", "A", "tool"), ("C", "A", "assistant")]))
-        with self.assertRaisesRegex(ValueError, "chat.*A"):
+        with self.assertRaisesRegex(ValueError, "chat.*A.*multiple non-user continuations"):
             build_turns(raw)

@@ -14,14 +14,14 @@ def check_member_name(name: str):
     """Check a package-relative name. ZIP keys can contain timestamp colons."""
     parts = name.split("/")
     if any(part in {"", ".", ".."} for part in parts) or "\\" in name or PureWindowsPath(name).drive:
-        raise ValueError(f"无效的包内相对路径：{name!r}")
+        raise ValueError(f"Invalid package-relative path: {name!r}")
 
 
 def check_relative(name: str):
     """Accept a package path that will also be used as a local filename or vault path."""
     check_member_name(name)
     if ":" in name or (os.name == "nt" and any(_reserved(part) for part in name.split("/"))):
-        raise ValueError(f"无效的包内相对路径：{name!r}")
+        raise ValueError(f"Invalid local path: {name!r}")
 
 
 def _reserved(part):
@@ -43,7 +43,7 @@ def open_member(path: Path, archive: ZipFile | None, name: str):
         return archive.open(name)
     member = path / name
     if not member.resolve().is_relative_to(path.resolve()):
-        raise ValueError(f"文件位于输入目录之外：{name}")
+        raise ValueError(f"File is outside the input directory: {name}")
     return member.open("rb")
 
 
@@ -108,9 +108,12 @@ class Asset:
         if label is None:
             label = name
         if self.path is None:
-            reason = "无法唯一定位原件" if self.ambiguous or len(self.candidates) > 1 else "原件未包含在导出包中"
+            if self.ambiguous or len(self.candidates) > 1:
+                reason = "no unique match for the original file"
+            else:
+                reason = "original file not included in the export"
             display = label if name in label else f"{label} {name}".strip()
-            return f"{display}（{reason}）"
+            return f"{display} ({reason})"
         used.add(self.path)
         is_image = self.mime.startswith("image/") or mime_type(self.path).startswith("image/")
         embed = "!" if is_image else ""
@@ -139,7 +142,7 @@ def _media_mime(part, reference):
 
 def reference_name(reference):
     if reference.startswith("data:"):
-        return "内嵌媒体"
+        return "Embedded media"
     return unquote(reference).rsplit("/", 1)[-1]
 
 
@@ -167,7 +170,7 @@ def message_assets(members, parts, attachments, source, message_id):
     declared = []
     matches = []
     for attachment in attachments:
-        name = attachment.get("name") or attachment.get("id") or "附件"
+        name = attachment.get("name") or attachment.get("id") or "Attachment"
         reference = attachment.get("asset_pointer") or attachment.get("path") or name
         mime = attachment.get("mime_type") or mime_type(name)
         asset = Asset(name, locate(members, reference, mime, attachment.get("id")), mime)
@@ -194,8 +197,8 @@ def message_assets(members, parts, attachments, source, message_id):
             path = asset.path or media[i].path
             if match_counts[i] == 1 and (path or not inferred):
                 if inferred:
-                    print(f"WARNING {source} / {message_id}：按图片类型、字节数和宽高匹配 "
-                          f"{asset.name} → {path}", file=sys.stderr)
+                    print(f"WARNING {source} / {message_id}: matched {asset.name} to {path} "
+                          "by image type, size in bytes, width, and height", file=sys.stderr)
                 media[i] = Asset(asset.name, {path} if path else asset.candidates | media[i].candidates,
                                  asset.mime or media[i].mime)
                 continue

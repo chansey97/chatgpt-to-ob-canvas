@@ -6,7 +6,7 @@ from .model import walk
 
 def build(roots, operations, markdown, positions, *, mode="text", vault_prefix=""):
     if mode not in {"text", "file"}:
-        raise ValueError(f"未知输出模式：{mode}")
+        raise ValueError(f"Unknown output mode: {mode}")
     prefix = PurePosixPath(vault_prefix.replace("\\", "/"))
     if prefix.parts:
         check_relative(prefix.as_posix())
@@ -26,7 +26,7 @@ def build(roots, operations, markdown, positions, *, mode="text", vault_prefix="
             filename = node.messages[source][0] + ".md"
             check_relative(filename)
             if "/" in filename or filename in files:
-                raise ValueError(f"无法为卡片创建独立文件：{filename!r}")
+                raise ValueError(f"Cannot create a separate file for this card: {filename!r}")
             files[filename] = markdown[node]
             card["file"] = (prefix / filename).as_posix()
         nodes.append(card)

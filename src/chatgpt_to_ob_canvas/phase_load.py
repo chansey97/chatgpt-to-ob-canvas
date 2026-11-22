@@ -20,15 +20,15 @@ def load(input_path):
                 try:
                     conversation = json.load(stream)
                 except ValueError as exc:
-                    raise ValueError(f"{name}：{exc}") from exc
+                    raise ValueError(f"Invalid JSON in {name}: {exc}") from exc
             if isinstance(conversation, list) and len(conversation) == 1:
                 conversation = conversation[0]
             if not isinstance(conversation, dict) or not isinstance(conversation.get("mapping"), dict):
-                raise ValueError(f"{name} 应包含一个 Conversation 及其 mapping")
+                raise ValueError(f"{name} must contain one conversation with a 'mapping' object")
             source = conversation.get("conversation_id") or conversation.get("id")
             if not source or source in conversations:
-                raise ValueError(f"{name} 的 Conversation ID 缺失或重复：{source!r}")
+                raise ValueError(f"Missing or duplicate conversation ID in {name}: {source!r}")
             conversations[source] = conversation
     if not conversations:
-        raise ValueError("包根目录中没有对话 JSON")
+        raise ValueError("No conversation JSON files found at the root of the export")
     return {"input_path": path, "members": members, "conversations": conversations}

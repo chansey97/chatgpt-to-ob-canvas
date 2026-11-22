@@ -35,7 +35,7 @@ def _ordered_messages(node, sources):
             if not indegree[after]:
                 heapq.heappush(ready, (rank[after], after))
     if count != len(owners):
-        raise ValueError(f"消息顺序冲突：{', '.join(sources)}")
+        raise ValueError(f"Conflicting message order across conversations: {', '.join(sources)}")
 
 
 def _parts(content):
@@ -138,12 +138,12 @@ def _message_body(message, source, members, resources):
         if asset.path not in used:
             blocks.append(asset.markdown(used))
     resources.update(used)
-    body = "\n\n".join(b for b in blocks if b.strip()) or "（无正文）"
+    body = "\n\n".join(b for b in blocks if b.strip()) or "(No content)"
     if is_explicit(message):
         return body
     author = message["author"]
     details = [author["role"], author.get("name"), kind, message["id"]]
-    heading = "> [!note]- " + " · ".join(d for d in details if d)
+    heading = "> [!note]- " + " - ".join(d for d in details if d)
     return "\n".join([heading, *(f"> {line}" if line else ">" for line in body.splitlines())])
 
 

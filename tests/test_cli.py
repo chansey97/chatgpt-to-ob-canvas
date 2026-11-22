@@ -68,13 +68,14 @@ class CliTests(unittest.TestCase):
     def test_console_script_version_help_and_relative_input(self):
         scripts = Path(sys.executable).parent
         executable = shutil.which("chatgpt-to-ob-canvas", path=str(scripts))
-        self.assertIsNotNone(executable, "请先运行 python -m pip install -e .")
+        self.assertIsNotNone(executable, "Install the CLI first with 'python -m pip install -e .'")
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             self.assertEqual(cli("--version", command=[executable], cwd=work).stdout.strip(),
                              f"chatgpt-to-ob-canvas {__version__}")
             help_result = cli("--help", cwd=work)
             self.assertEqual(help_result.returncode, 0)
+            self.assertIn("Export ZIP file or extracted directory", help_result.stdout)
             self.assertIn("--vault-prefix", help_result.stdout)
             shutil.copyfile(sample(1), work / "聊天.zip")
             (work / "notes").mkdir()
@@ -91,7 +92,7 @@ class CliTests(unittest.TestCase):
             keep.write_bytes(b"keep")
             result = cli(sample(1), "-o", out, cwd=work)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("非空", result.stderr)
+            self.assertIn(f"Output directory is not empty: {out}", result.stderr)
             self.assertEqual(list(out.iterdir()), [keep])
             self.assertEqual(keep.read_bytes(), b"keep")
             for prefix in ["../outside", r"C:\Vault", "/Vault"]:
@@ -129,6 +130,6 @@ class CliTests(unittest.TestCase):
                 archive.writestr(name, b"image")
             raw = {"input_path": path, "members": {name}}
             output = Path(tmp) / "output"
-            with self.assertRaisesRegex(ValueError, "无效的包内相对路径"):
+            with self.assertRaisesRegex(ValueError, "Invalid local path"):
                 write(raw, {}, {}, {name}, output)
             self.assertEqual(list(output.iterdir()), [])

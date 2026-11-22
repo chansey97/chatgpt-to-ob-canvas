@@ -7,13 +7,14 @@ from .pipeline import convert
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        prog="chatgpt-to-ob-canvas", description="将 ChatGPT Exporter 对话导出为 Obsidian Canvas。"
+        prog="chatgpt-to-ob-canvas", description="Convert ChatGPT Exporter conversations to an Obsidian Canvas file."
     )
-    parser.add_argument("input", metavar="INPUT", help="导出 ZIP 或其解压目录")
-    parser.add_argument("-o", "--output", default="output", help="新建或空输出目录（默认 output）")
+    parser.add_argument("input", metavar="INPUT", help="Export ZIP file or extracted directory")
+    parser.add_argument("-o", "--output", default="output", help="New or empty output directory (default: %(default)s)")
     parser.add_argument("--mode", choices=("text", "file"), default="text",
-                        help="内嵌文本或独立 Markdown 文件（默认 text）")
-    parser.add_argument("--vault-prefix", default="", metavar="PATH", help="输出目录在 Vault 中的相对路径")
+                        help="Embed card text or write a Markdown file for each card (default: %(default)s)")
+    parser.add_argument("--vault-prefix", default="", metavar="PATH",
+                        help="Path to the output directory relative to the vault root")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
     try:

@@ -49,7 +49,7 @@ class LayoutCanvasTests(unittest.TestCase):
 
         base = "## You\n\n" + "x\n" * 12
         header = "---\nsources:\n  - title: " + "字" * 1000 + "\n---\n\n"
-        note = "> [!note]- assistant · A"
+        note = "> [!note]- assistant - A"
         self.assertEqual(height(base + note), height(header + base + note + "\n> ![x](x.png)\n> " + "长" * 5000))
         self.assertEqual(height(base + "![photo](x.png)"), height(base + "x") + 340)
         self.assertEqual(height(base + "字" * 72), height(base + "a" * 144))
