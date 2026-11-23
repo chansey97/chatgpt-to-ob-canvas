@@ -32,7 +32,7 @@ R01～R09 对应 [samples/](samples/) 中同编号的 ZIP。采集步骤见 [SAM
 
 ## R08 上传 PDF 和 Markdown，再请求 Markdown 文件
 
-公开回复应保留标题、列表、表格、公式和代码块，工具提取的附件正文应折叠。这份 ZIP 里只有 JSON，上传的 `Essence Pattern.pdf`、`sample-note.md` 和回复里链接的 `ctoc-r08-result.md` 都应显示文件名，并提示“原件未包含在导出包中”。
+公开回复应保留标题、列表、表格、公式和代码块，工具提取的附件正文应折叠。这份 ZIP 里只有 JSON。上传的 `Essence Pattern.pdf`、`sample-note.md` 和回复里链接的 `ctoc-r08-result.md` 都应显示文件名，后接一个空格和英文提示 `(original file not included in the export)`。
 
 ## R09 生成图片后 Branch
 
