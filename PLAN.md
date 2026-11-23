@@ -97,6 +97,8 @@ chatgpt-to-ob-canvas INPUT [-o OUTPUT] [--mode {text,file}] [--vault-prefix PATH
 
 提供 `--help` 和 `--version`。相对输入、输出路径以进程工作目录为基准。`vault_prefix` 使用 Vault 内的相对路径，内部统一为 `/`。
 
+命令行帮助、警告、错误和卡片中由工具添加的提示使用英文。聊天正文、标题和附件名保留原文。
+
 ```console
 chatgpt-to-ob-canvas export.zip -o output-text
 chatgpt-to-ob-canvas extracted-directory -o output-file --mode file --vault-prefix Imports/ChatGPT
@@ -665,9 +667,9 @@ A1 的公开正文
 ```
 
 - 显式 Message 生成普通正文。每条隐式 Message 独占一个默认折叠的 `> [!note]-` callout。
-- callout 标题注明角色和 Message ID，可附工具名、调用目标或内容类型。不同 Message ID 即使正文相同，也分别展示。
+- callout 标题注明角色和 Message ID，可附工具名、调用目标或内容类型。标题各项用两侧带空格的半角连字符分隔。不同 Message ID 即使正文相同，也分别展示。
 - callout 块内每一行都加 `>`，包括空行和代码围栏。相邻 callout 之间留一行不带 `>` 的空行，使每条记录能单独展开。[Obsidian callout 语法](https://obsidian.md/help/callouts)
-- 保留 Markdown 标题、代码块、列表、表格和数学表达式。对 `text` 优先使用非空白的 `metadata.model_dil_v2.fallbackMarkdown`，否则读取原始 `content`。`multimodal_text` 按原始 parts 顺序显示文字和媒体。未知内容用 JSON 代码块展示，空内容写“（无正文）”。
+- 保留 Markdown 标题、代码块、列表、表格和数学表达式。对 `text` 优先使用非空白的 `metadata.model_dil_v2.fallbackMarkdown`，否则读取原始 `content`。`multimodal_text` 按原始 parts 顺序显示文字和媒体。未知内容用 JSON 代码块展示，空内容显示 `(No content)`。
 
 **3.3 定位并登记资源**
 
@@ -698,7 +700,7 @@ A1 的公开正文
 
 - 包内已有的图片使用相对路径嵌入，其他附件按相对路径链接。保留包内文件名和相对目录，并编码空格等 URL 字符。
 - 文件引用标记能通过 `metadata.content_references` 对应到文件名时，在正文中显示该名称。普通网页链接、代码块和行内代码保留原文。
-- 资源缺失时显示名称及“原件未包含在导出包中”；匹配有歧义时标明“无法唯一定位原件”。提取文本属于提供它的 Message。
+- 资源缺失时在文件名后注明原因，例如 `photo.png (original file not included in the export)`。匹配有歧义时显示 `photo.png (no unique match for the original file)`。提取文本属于提供它的 Message。
 
 资源读取范围限于 `raw["members"]`。只有实际引用的包内文件进入 `resources`，同一路径只登记一次。文件复制由 `phase_write` 完成。
 
@@ -747,10 +749,10 @@ sources:
 
 ## ChatGPT
 
-> [!note]- assistant · thoughts · H1
+> [!note]- assistant - thoughts - H1
 > 先确定树的主干与分支。
 
-> [!note]- tool · T1
+> [!note]- tool - text - T1
 > 绘图请求已接收。
 
 这是树的示意图。
