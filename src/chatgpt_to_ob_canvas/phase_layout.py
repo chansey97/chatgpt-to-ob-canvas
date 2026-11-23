@@ -1,7 +1,7 @@
 import unicodedata
 
 from .markdown_links import LINK, segments
-from .model import walk
+from .model import Root, walk
 
 
 WIDTH = 640
@@ -34,11 +34,11 @@ def layout(roots, markdown):
     positions = {}
     x = 0
     for parent, node in walk(roots):
-        if parent.kind == "root":
-            if positions:
-                x += 220 - 80  # The previous leaf already reserved an 80 px gap.
+        if parent is None:
             y = 0
         else:
+            if isinstance(parent, Root) and x:
+                x += 220 - 80  # Keep 220 px between initial request subtrees.
             above = positions[parent]
             y = above["y"] + above["height"] + 140
         positions[node] = {"x": x, "y": y, "width": WIDTH, "height": _card_height(markdown[node])}

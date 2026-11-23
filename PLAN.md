@@ -9,7 +9,7 @@
 
 - 一次接收一个 ZIP，或该 ZIP 的解压目录。一个输入包可以包含多个 JSON 文件。
 - 生成 Obsidian Canvas
-  - 合并后的每个 Request 和每个 Reply 各占一张卡片。逻辑 Root 只组织入口
+  - 合并后的每棵树有一张 Root 入口卡。每个 Request 和每个 Reply 各占一张卡片
   - 卡片按对话树中的父子关系连线。已确认的 Edit、Retry 和 Branch 标在对应连线上
   - 卡片默认显示的正文接近 chatgpt.com 的阅读顺序
 - 程序离线运行，只处理包内已有资源。内嵌 data URI 转文件和增量更新已有 Canvas 不在本次范围内。
@@ -20,16 +20,16 @@
 | --- | --- |
 | Conversation | ChatGPT 中具有独立 conversation_id 的聊天 |
 | Message | `mapping` 中非空的 `entry["message"]`，包括用户输入、回复片段、工具调用、工具结果及上下文记录 |
-| 来源 | 输入包中提供某条 Message 副本的 Conversation，以 Conversation ID 标识。同一 Message 可以有多个来源。Request 和 Reply 的来源由 `node.messages` 的键表示；Root 的来源是全部直接 Request 子节点来源的并集 |
+| 来源 | 输入包中提供某条 Message 副本的 Conversation，以 Conversation ID 标识。同一 Message 可以有多个来源。Request 和 Reply 的来源由 `node.messages` 的键表示。Root 在 `conversation_ids` 中保存参与合并的全部 Conversation ID |
 | 显式 Message | 生成 Obsidian Canvas 后，能在 Markdown 中直接阅读的 Message，如用户提问、公开回复或交付给用户的图片 |
 | 隐式 Message | 生成 Obsidian Canvas 后，在 Markdown 中默认折叠的 Message，如思考、工具过程和上下文 |
 | User Message | 属性 `author.role == "user"` 的 Message |
 | Conversation tree（对话树） | 以一个逻辑 Root 为根，其余节点为 Request 或 Reply 的树。父节点通过 `Node.children` 引用子节点。每个 Conversation 对应一棵本地对话树 |
-| Node | 表示 Root、Request 或 Reply 的 Python 对象。`children` 直接引用子节点，`messages` 按 Conversation ID 保存成员 Message ID 序列，其键表示来源。节点身份由 Python 对象本身表示 |
-| Root | 对话树的结构根。它的子节点是各条路径上的首个 Request |
+| Node | Root、Request 和 Reply 的公共基类。`children` 直接引用子节点。节点身份由 Python 对象本身表示 |
+| Root | 对话树的结构根，在 Canvas 上显示为 `Conversation root`。它的子节点是各条路径上的首个 Request |
 | Request | 由一条 User Message 构成。匹配依据是该 Message 的原始 ID |
 | Reply | 由一条或多条连续的非 User Message 构成。匹配依据是公共成员 Message ID |
-| Canvas 卡片 | 合并后的一个 Request 或 Reply 在 Canvas 上的表示。 |
+| Canvas 卡片 | 合并后的一个 Root、Request 或 Reply 在 Canvas 上的表示 |
 | 公共历史 | 多个 Conversation 共同继承的 Message。不同副本可能缺少隐式 Message 或 Edit、Retry 旁支 |
 | Branch | ChatGPT 支持的操作。从一条 Message 处创建另一个 Conversation，随后独立继续 |
 | Edit | ChatGPT 支持的操作。修改已发送的 User Message，在同一 Conversation 中产生新的 Request 版本 |
@@ -68,7 +68,7 @@
 
 `pipeline.py` 依次调用各阶段的函数。
 
-`model.py` 定义第 5.2 节的 `Node`。
+`model.py` 定义第 5.2 节的 `Root`、`Request` 和 `Reply` 节点类型。
 
 `assets.py` 负责定位和读取包内资源。
 
@@ -109,8 +109,9 @@ chatgpt-to-ob-canvas extracted-directory -o output-file --mode file --vault-pref
 ```text
 output/
 ├── chatgpt-to-ob-canvas.canvas
-├── <user-message-id>.md         # 仅 File Mode，每个 Request 一个文件
-├── <reply-first-message-id>.md  # 仅 File Mode，每个 Reply 一个文件
+├── root-<conversation-id>.md        # 仅 File Mode，每个 Root 一个文件
+├── request-<user-message-id>.md     # 仅 File Mode，每个 Request 一个文件
+├── reply-<first-message-id>.md      # 仅 File Mode，每个 Reply 一个文件
 └── assets/                     # 按实际引用复制，可包含子目录
     └── image.png
 ```
@@ -201,11 +202,12 @@ def convert(input_path, output_path, *, mode="text", vault_prefix=""):
     local_roots = phase_build_turns.build_turns(raw)
     roots = phase_merge.merge(local_roots)
     operations = phase_operations.detect(raw, roots)
-    markdown, resources = phase_render.render(raw, roots)
+    root_sources = phase_render.ordered_root_sources(raw, roots)
+    markdown, resources = phase_render.render(raw, roots, root_sources=root_sources)
     positions = phase_layout.layout(roots, markdown)
     canvas, files = phase_canvas.build(
         roots, operations, markdown, positions,
-        mode=mode, vault_prefix=vault_prefix,
+        mode=mode, vault_prefix=vault_prefix, root_sources=root_sources,
     )
     phase_write.write(
         raw, canvas, files, resources, output_path,
@@ -265,38 +267,53 @@ raw = {
 
 **输入** `raw`。对每个 Conversation，按 `entry["parent"] is None` 找到原始根，从该 entry 沿 `children` 向下遍历。
 
-**输出** `local_roots: list[Node]`。每项是一个 Conversation 的本地对话树，由其逻辑 Root 对象表示。Root 的 `kind` 为 `"root"`。每份对话 JSON 贡献一项，因此 `len(local_roots) == len(raw["conversations"])`。
+**输出** `local_roots: list[Root]`。每项是一个 Conversation 的本地对话树，由其 Root 对象表示。每份对话 JSON 贡献一项，因此 `len(local_roots) == len(raw["conversations"])`。
 
 ```python
 # model.py
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import ClassVar
+
+
+@dataclass(eq=False, kw_only=True)
+class Node:
+    kind: ClassVar[str]
+    children: list["MessageNode"] = field(default_factory=list)
 
 
 @dataclass(eq=False)
-class Node:
-    kind: Literal["root", "request", "reply"]
-    children: list["Node"] = field(default_factory=list)
-    messages: dict[str, list[str]] = field(default_factory=dict)
+class Root(Node):
+    kind = "root"
+    conversation_ids: frozenset[str]
+
+
+@dataclass(eq=False)
+class MessageNode(Node):
+    messages: dict[str, list[str]]
+
+
+class Request(MessageNode):
+    kind = "request"
+
+
+class Reply(MessageNode):
+    kind = "reply"
 ```
 
 | 字段 | 建树时的值 |
 | --- | --- |
-| `kind` | 节点类型：`"root"`、`"request"` 或 `"reply"` |
+| `kind` | 由具体类型定义的类属性，取值为 `"root"`、`"request"` 或 `"reply"` |
 | `children` | 直接引用子节点。Root 收集各条路径上的首个 Request。遍历一条结构边时，父节点就是正在访问其 `children` 的对象。叶子节点取空列表 |
-| `messages` | Root 取空字典。每个本地 Request 或 Reply 有一项 `conversation_id: message_ids`。Request 的列表只含该 User Message ID；Reply 的列表按原始父子顺序列出这份回答的全部成员 ID |
+| `conversation_ids` | Root 的显式来源集合。本地建树时只有所属 Conversation ID，合并或复制时取所有输入 Root 的集合并集 |
+| `messages` | 每个本地 Request 或 Reply 有一项 `conversation_id: message_ids`。Request 的列表只含该 User Message ID。Reply 的列表按原始父子顺序列出这份回答的全部成员 ID |
 
 `messages` 保存 Message ID。Message 的正文、附件及 metadata 从对应来源的 `raw` 读取。
 
-`Node` 无须  `sources` 字段：
-
 对 Request 和 Reply，来源直接取 `node.messages` 的键。合并后的 Request 在各来源中，只可能包含同一个 User Message ID。
 
-Root 的 `messages` 为空字典。它的来源是全部直接 Request 子节点的 `messages` 键的并集，按需计算。
+Root 的 `conversation_ids` 等于全部直接 Request 子节点来源的并集。以 R05 为例，原聊天包含两个版本的首问，两个分支各继承其中一个版本。合并后的 Root 因此包含三个 Conversation ID。
 
-`Node` 无须 `id` 字段：
-
-按 `Node` 对象身份比较和散列的行为，因此可以直接把节点用作字典键。不同 `Node` 对象即使字段相同，也不会自动成为同一个键。
+节点按对象身份比较和散列，可以直接用作字典键。两个节点即使字段相同，也分别对应两个键。
 
 对每个 Conversation 各建一个逻辑 Root。沿原始根的 `children` 访问所有路径。
 
@@ -306,20 +323,16 @@ Root 的 `messages` 为空字典。它的来源是全部直接 Request 子节点
 
 ```python
 # chat-a
-a_h1 = Node("reply", messages={"chat-a": ["H1", "T1", "A1"]})
-a_u1 = Node("request", children=[a_h1],
-            messages={"chat-a": ["U1"]})
-a_root = Node("root", children=[a_u1])
+a_h1 = Reply(messages={"chat-a": ["H1", "T1", "A1"]})
+a_u1 = Request(messages={"chat-a": ["U1"]}, children=[a_h1])
+a_root = Root(frozenset({"chat-a"}), children=[a_u1])
 
 # chat-b
-b_a2 = Node("reply", messages={"chat-b": ["A2"]})
-b_u2 = Node("request", children=[b_a2],
-            messages={"chat-b": ["U2"]})
-b_h1 = Node("reply", children=[b_u2],
-            messages={"chat-b": ["H1", "A1"]})
-b_u1 = Node("request", children=[b_h1],
-            messages={"chat-b": ["U1"]})
-b_root = Node("root", children=[b_u1])
+b_a2 = Reply(messages={"chat-b": ["A2"]})
+b_u2 = Request(messages={"chat-b": ["U2"]}, children=[b_a2])
+b_h1 = Reply(messages={"chat-b": ["H1", "A1"]}, children=[b_u2])
+b_u1 = Request(messages={"chat-b": ["U1"]}, children=[b_h1])
+b_root = Root(frozenset({"chat-b"}), children=[b_u1])
 
 local_roots = [a_root, b_root]
 ```
@@ -352,20 +365,16 @@ local_roots = [a_root, b_root]
 
 **用途** 合并具有公共历史的本地对话树。
 
-**输入** `local_roots: list[Node]` 表示本地对话树的列表，每棵树通过它的 Root 访问。遍历各根下的 Request、Reply 及其父子边。输入对象只读。
+**输入** `local_roots: list[Root]` 表示本地对话树的列表，每棵树通过它的 Root 访问。遍历各根下的 Request、Reply 及其父子边。输入对象只读。
 
-**输出** `roots: list[Node]` 表示合并后的对话森林。每组直接或间接共享起始 User Message ID 的 Conversation 形成一棵对话树，各有一个 Root。结果中任意两棵树都不能继续合并。每个逻辑 Request 或 Reply 各建一个新的 Node 对象。贯穿示例的完整结果如下。
+**输出** `roots: list[Root]` 表示合并后的对话森林。每组直接或间接共享起始 User Message ID 的 Conversation 形成一棵对话树，各有一个 Root。结果中任意两棵树都不能继续合并。每个逻辑节点各建一个新的对应类型的对象。贯穿示例的完整结果如下。
 
 ```python
-a2 = Node("reply", messages={"chat-b": ["A2"]})
-u2 = Node("request", children=[a2],
-          messages={"chat-b": ["U2"]})
-h1 = Node("reply", children=[u2],
-          messages={"chat-a": ["H1", "T1", "A1"],
-                    "chat-b": ["H1", "A1"]})
-u1 = Node("request", children=[h1],
-          messages={"chat-a": ["U1"], "chat-b": ["U1"]})
-root = Node("root", children=[u1])
+a2 = Reply(messages={"chat-b": ["A2"]})
+u2 = Request(messages={"chat-b": ["U2"]}, children=[a2])
+h1 = Reply(messages={"chat-a": ["H1", "T1", "A1"], "chat-b": ["H1", "A1"]}, children=[u2])
+u1 = Request(messages={"chat-a": ["U1"], "chat-b": ["U1"]}, children=[h1])
+root = Root(frozenset({"chat-a", "chat-b"}), children=[u1])
 
 roots = [root]
 ```
@@ -388,7 +397,7 @@ A 与 B 可合并 ⇔ S(A) ∩ S(B) ≠ ∅
 3. **递归合并匹配项。** 匹配的节点合为一个节点，再按相同规则合并它们的 `children`。
 4. **保留未匹配项。** 两边未匹配的子节点及其全部后代，都保留到合并后节点的 `children` 中。若两边完全没有匹配项，直接拼接两个子森林。不越过未匹配节点，到更深的层级继续寻找匹配。
 
-合并 Root 时，`messages` 仍为空字典，其来源由合并后的直接 Request 子节点派生。合并 Request 和 Reply 时，`messages` 按 Conversation ID 合并，保留每个来源的完整成员序列及其原始顺序。不同来源的列表分别保存。
+合并 Root 时，`conversation_ids` 取所有输入 Root 的来源并集。复制单棵树也保留其来源。合并 Request 和 Reply 时，`messages` 按 Conversation ID 合并，保留每个来源的完整成员序列及其原始顺序。不同来源的列表分别保存。
 
 输出节点均为新对象，未匹配的子树也复制，输入对象保持只读。每个 Request 和 Reply 恰有一个结构父节点。
 
@@ -419,14 +428,7 @@ def merge(local_roots):
             else:
                 current = combined
         roots = remaining + [current]
-    return sorted(
-        roots,
-        key=lambda root: min(
-            conversation_id
-            for child in root.children
-            for conversation_id in child.messages
-        ),
-    )
+    return sorted(roots, key=lambda root: min(root.conversation_ids))
 ```
 
 每轮开始时，`roots` 中各树的起始 User Message ID 集合两两不相交。若当前树与 A 不匹配，随后与 B 合并，B 的起始 User Message ID 也不会与 A 重叠。因此，合并后仍不匹配 A，无须重新扫描 A。这个性质来自前述集合相交判据和合并取并集的规则。
@@ -450,7 +452,7 @@ def merge(local_roots):
 
 **用途** 识别 Branch、Edit 和 Retry。`phase_canvas` 在对应的父子连线上标注操作。
 
-**输入** `raw` 和合并后的 `roots: list[Node]`。沿 `node.children` 遍历合并后的树，逐条检查 `parent → child` 边。对 Request 和 Reply，均用 `node.messages` 定位对应来源的 Message。`raw` 提供节点未保存的操作标记、`create_time` 和原始 `entry.parent`。
+**输入** `raw` 和合并后的 `roots: list[Root]`。沿 `node.children` 遍历合并后的树，逐条检查 `parent → child` 边，包括 Root 到各起始 Request 的边。对 Request 和 Reply，均用 `node.messages` 定位对应来源的 Message。`raw` 提供节点未保存的操作标记、`create_time` 和原始 `entry.parent`。
 
 **输出** `operations` 是以 child Node 对象为键的字典。`type` 是操作标签，`basis` 是判据。Branch 还保存原始锚点及其指向的来源 Conversation。以下示例沿用第 5.3 节的节点对象。只有 `h1 → u2` 这条结构边获得标注，锚点是回复内的 A1。
 
@@ -463,31 +465,32 @@ operations = {
 }
 ```
 
-确认一条边的操作后，写入 `operations[child]`。每个 Request 和 Reply 恰有一个结构父节点，因此 child 对象可以唯一定位其入边。Root → 起始 Request 只表示聊天入口，不产生操作记录。不能确认操作的边不写记录。
+确认一条边的操作后，写入 `operations[child]`。每个 Request 和 Reply 恰有一个结构父节点，因此 child 对象可以唯一定位其入边。只有 Root 没有入边。不能确认操作的边保持普通连线。
 
 | 操作 | 检查位置 | 标注规则 |
 | --- | --- | --- |
 | Retry | 同一 Request 下的多个 Reply | 只比较同一 Conversation 中的多个 Reply。Reply 开头的 Assistant 带有 `metadata.message_type == "variant"` 时，将该 Reply 的入边标为 `retry` |
-| Edit | 同一 Reply 下的多个 Request | 只比较同一 Conversation 中的多个 Request。按 `create_time` 排出先后，最早一条不标，其余 Request 的入边标为 `edit` |
+| Edit | 同一 Root 或同一 Reply 下的多个 Request | 只比较在同一 Conversation 中出现的兄弟 Request。若其中一条 User Message 的 `create_time` 严格晚于另一条，其入边标为 `edit`。时间缺失或相同的两条消息本身无法确定先后 |
 | Branch | 含特殊字段的 `Node` | 用 `metadata.branching_from_conversation_id` 确定 Branch 锚点位置。找到锚点后的第一个新增节点，将其入边标为 `branch` |
 
-### 5.5 `phase_render.render(raw, roots) → (markdown, resources)`
+### 5.5 `phase_render.render(raw, roots, *, root_sources=None) → (markdown, resources)`
 
-**用途** 为合并后的每个 Request 和 Reply 各生成一份 Markdown，并收集实际引用的包内资源。Root 不生成 Markdown。
+**用途** 为合并后的每个 Root、Request 和 Reply 各生成一份 Markdown，并收集实际引用的包内资源。
 
-**输入** `raw` 和 `roots`。从每个逻辑 Root 的 `children` 开始，沿合并后的对话树访问节点。`node.messages` 提供各来源的成员序列，`raw` 提供 Conversation 创建时间和原始 Message。
+**输入** `raw` 和 `roots`。从每个 Root 开始，沿合并后的对话树访问节点。Root 的 `conversation_ids` 提供整棵树的来源。Request 和 Reply 的 `messages` 提供各来源的成员序列。`raw` 提供 Conversation 创建时间和原始 Message。
 
 **输出** 返回 `(markdown, resources)`：
 
 | 返回值 | 含义 |
 | --- | --- |
-| `markdown: dict[Node, str]` | `markdown[node]` 是该 Request 或 Reply 的完整 Markdown |
+| `markdown: dict[Node, str]` | `markdown[node]` 是该 Root、Request 或 Reply 的完整 Markdown |
 | `resources: set[str]` | 正文和 callout 实际引用的包内文件相对路径 |
 
-贯穿示例中，四个 `body_*` 分别代表四张卡片的 Markdown：
+贯穿示例中，五个 `body_*` 分别代表五张卡片的 Markdown。
 
 ```python
 markdown = {
+    root: body_root,
     u1: body_u1,
     h1: body_h1,
     u2: body_u2,
@@ -529,13 +532,13 @@ resources = {"assets/tree.png"}
 
 同一 Message 可能出现在多个 Conversation 中。读取正文时，我们优先使用较早建立的 Conversation 中的副本。
 
-先对 `node.messages` 的键（Conversation ID）排序，得到来源列表 `source_order`：
+对 Root 的 `conversation_ids` 或消息节点的 `messages` 键排序，得到来源列表 `source_order`。
 
 - 按 Conversation 顶层的 `create_time` 升序排列。
 - 创建时间相同时，按 Conversation ID 字典序排列。
 - `create_time` 缺失或为 `null` 的来源排在后面，再按 Conversation ID 排列。
 
-这里使用聊天的创建时间。
+这里使用聊天的创建时间。流水线通过 `ordered_root_sources(raw, roots)` 为每个 Root 生成一次有序列表 `root_sources[root]`。渲染时使用全表，File Mode 用首项命名入口文件。单独调用 `render(raw, roots)` 时，由渲染器按同一规则生成列表。
 
 本例假设 chat-a 早于 chat-b 建立，因此：
 
@@ -711,14 +714,28 @@ Text Mode 和 File Mode 共用 Markdown 和资源集合。正文中的资源路�
 将前面生成的消息内容组装成节点的完整 Markdown，依次包含：
 
 1. 节点的 YAML 来源信息，放在文档开头，用 `---` 包围。
-2. Request 的 `## You` 或 Reply 的 `## ChatGPT` 标题。
-3. 按归并顺序生成的正文和 callout。
+2. Root 的 `## Conversation root`、Request 的 `## You` 或 Reply 的 `## ChatGPT` 标题。
+3. 对于 Request 和 Reply，按归并顺序生成正文和 callout。
 
-YAML 只记录节点的来源。根据 `node.messages` 的键生成 `sources` 列表，按 `source_order` 排列，列出各 Conversation ID 及其标题。
+YAML 的 `sources` 按上述顺序列出该节点的各 Conversation ID 及其原始标题。入口卡的 Markdown 由这段 YAML 和英文标题组成。
 
 结果写入 `markdown[node]`。即使 Reply 的成员全部为隐式 Message，也生成对应的 Markdown。
 
-**贯穿示例** 沿用前文的 `u1`、`h1`、`u2` 和 `a2`。前面已将 `h1` 的两份来源序列归并为 `H1 → T1 → A1`。下面展示最终生成的 Markdown。
+**贯穿示例** 沿用前文的 `root`、`u1`、`h1`、`u2` 和 `a2`。前面已将 `h1` 的两份来源序列归并为 `H1 → T1 → A1`。下面展示最终生成的 Markdown。
+
+`markdown[root]` 记录了原聊天和分支两个来源。
+
+```markdown
+---
+sources:
+  - conversation_id: "chat-a"
+    title: "画树"
+  - conversation_id: "chat-b"
+    title: "画树的另一个版本"
+---
+
+## Conversation root
+```
 
 以下是 `markdown[u1]` 的完整内容。
 
@@ -760,7 +777,7 @@ sources:
 ![树的示意图](assets/tree.png)
 ```
 
-`markdown[u2]` 在 `## You` 下写 U2 的提问。A2 的答复单独写在 `markdown[a2]` 的 `## ChatGPT` 下。这两张卡片的来源都是 chat-b。四张卡片共返回 `resources = {"assets/tree.png"}`。
+`markdown[u2]` 在 `## You` 下写 U2 的提问。A2 的答复单独写在 `markdown[a2]` 的 `## ChatGPT` 下。这两张卡片的来源都是 chat-b。五张卡片共返回 `resources = {"assets/tree.png"}`。
 
 ### 5.6 `phase_layout.layout(roots, markdown) → positions`
 
@@ -781,29 +798,30 @@ sources:
 
 **2. 按对话树摆放**
 
-- 各 Root 的直接 Request 子节点作为起点，按 User Message ID 排序，顶部均为 `y = 0`。它们各自的整棵子树横向并排，间距为 220。
+- 每棵树的 Root 顶部位于 `y = 0`，在各起始 Request 上方居中。各 Root 的直接 Request 子节点按 User Message ID 排序，各起始 Request 的整棵子树横向并排，间距为 220。
 - 同一父节点的子节点按 `(kind, 最小成员 Message ID)` 从左到右排列。
 - 子卡片顶部位于父卡片底部下方 140 处。父卡片居中放在它的直接子卡片上方。
 - 所有卡片的矩形区域必须互不重叠。纵向范围重叠的任意两张卡片，横向间距至少为 80。
 
-**贯穿示例** 为说明坐标计算，假设带图片的 `h1` 高度为 640，其余三张卡片均为 260：
+**贯穿示例** 为说明坐标计算，假设带图片的 `h1` 高度为 640，其余四张卡片均为 260。
 
 ```python
 positions = {
-    u1: {"x": 0, "y": 0,    "width": 640, "height": 260},
-    h1: {"x": 0, "y": 400,  "width": 640, "height": 640},
-    u2: {"x": 0, "y": 1180, "width": 640, "height": 260},
-    a2: {"x": 0, "y": 1580, "width": 640, "height": 260},
+    root: {"x": 0, "y": 0,    "width": 640, "height": 260},
+    u1:   {"x": 0, "y": 400,  "width": 640, "height": 260},
+    h1:   {"x": 0, "y": 800,  "width": 640, "height": 640},
+    u2:   {"x": 0, "y": 1580, "width": 640, "height": 260},
+    a2:   {"x": 0, "y": 1980, "width": 640, "height": 260},
 }
 ```
 
-`h1` 的底部为 `400 + 640 = 1040`，所以 `u2` 的顶部为 `1040 + 140 = 1180`。Text Mode 和 File Mode 共用这组坐标。
+`h1` 的底部为 `800 + 640 = 1440`，所以 `u2` 的顶部为 `1440 + 140 = 1580`。Text Mode 和 File Mode 共用这组坐标。
 
 ### 5.7 `phase_canvas.build(...) → (canvas, files)`
 
 **用途** 生成 Canvas 卡片和连线，并确定要写出的 Markdown 文件。
 
-**输入** `roots`、`operations`、`markdown`、`positions`，以及 `mode` 和 `vault_prefix`。
+**输入** `roots`、`operations`、`markdown`、`positions`，以及 `mode` 和 `vault_prefix`。File Mode 还需使用与渲染时相同的 `root_sources`。
 
 **输出** 返回 `(canvas, files)`：
 
@@ -814,7 +832,7 @@ positions = {
 
 **1. 生成卡片**
 
-按 `roots` 顺序逐棵做深度优先先序遍历，子节点顺序同第 5.6 节。为 Request 和 Reply 连续编号 `card-1`、`card-2` 等，用字典 `canvas_ids: dict[Node, str]` 保存节点到 ID 的对应关系。Root 不生成卡片。
+按 `roots` 顺序逐棵做深度优先先序遍历，子节点顺序同第 5.6 节。每棵树从 Root 入口卡开始。为所有卡片连续编号 `card-1`、`card-2` 等，用字典 `canvas_ids: dict[Node, str]` 保存节点到 ID 的对应关系。
 
 卡片的坐标和尺寸取自 `positions[node]`。内容按模式填写：
 
@@ -823,16 +841,17 @@ positions = {
 | Text Mode | `type: "text"`，`text: markdown[node]` | 不生成 |
 | File Mode | `type: "file"`，`file: <vault_prefix>/<filename>` | `files[filename] = markdown[node]` |
 
-File Mode 的文件名 `filename` 从 `node.messages` 中取：
+File Mode 的文件名 `filename` 随卡片类型确定。
 
-- Request：User Message ID 加 `.md`。
-- Reply：选成员数最多的来源序列，取其首个 Message ID 加 `.md`。成员数相同时，选 Conversation ID 字典序最小的来源。
+- Root 使用 `root-<代表 Conversation ID>.md`，代表 ID 取 `root_sources[root][0]`。同一批聊天以不同顺序读入时得到相同文件名。如果之后补入更早的来源，代表 ID 可能改变。
+- Request 使用 `request-<User Message ID>.md`。
+- Reply 使用 `reply-<首个 Message ID>.md`。从成员数最多的来源序列取首个 Message ID。成员数相同时，选 Conversation ID 字典序最小的来源。
 
 卡片的 `file` 相对于 Vault 根目录。`vault_prefix` 为空时，直接取 `filename`。
 
 **2. 生成连线**
 
-每条两端都有卡片的 `parent → child` 关系生成一条连线，ID 为 `edge:<父卡片ID>:<子卡片ID>`。卡片 ID 从 `canvas_ids` 读取。
+每条 `parent → child` 关系生成一条连线，ID 为 `edge:<父卡片ID>:<子卡片ID>`。卡片 ID 从 `canvas_ids` 读取。每棵树只有 Root 没有入边。
 
 - 从父卡片底部连到子卡片顶部，箭头指向子卡片。
 - 若 `child` 在 `operations` 中，`label` 取 `operations[child]["type"]`；否则省略 `label`。
@@ -842,29 +861,33 @@ File Mode 的文件名 `filename` 从 `node.messages` 中取：
 ```python
 canvas = {
     "nodes": [
-        {"id": "card-1", "type": "file", "file": "Imports/ChatGPT/U1.md", **positions[u1]},
-        {"id": "card-2", "type": "file", "file": "Imports/ChatGPT/H1.md", **positions[h1]},
-        {"id": "card-3", "type": "file", "file": "Imports/ChatGPT/U2.md", **positions[u2]},
-        {"id": "card-4", "type": "file", "file": "Imports/ChatGPT/A2.md", **positions[a2]},
+        {"id": "card-1", "type": "file", "file": "Imports/ChatGPT/root-chat-a.md", **positions[root]},
+        {"id": "card-2", "type": "file", "file": "Imports/ChatGPT/request-U1.md", **positions[u1]},
+        {"id": "card-3", "type": "file", "file": "Imports/ChatGPT/reply-H1.md", **positions[h1]},
+        {"id": "card-4", "type": "file", "file": "Imports/ChatGPT/request-U2.md", **positions[u2]},
+        {"id": "card-5", "type": "file", "file": "Imports/ChatGPT/reply-A2.md", **positions[a2]},
     ],
     "edges": [
         {"id": "edge:card-1:card-2", "fromNode": "card-1", "fromSide": "bottom",
          "toNode": "card-2", "toSide": "top", "toEnd": "arrow"},
         {"id": "edge:card-2:card-3", "fromNode": "card-2", "fromSide": "bottom",
-         "toNode": "card-3", "toSide": "top", "toEnd": "arrow", "label": "branch"},
+         "toNode": "card-3", "toSide": "top", "toEnd": "arrow"},
         {"id": "edge:card-3:card-4", "fromNode": "card-3", "fromSide": "bottom",
-         "toNode": "card-4", "toSide": "top", "toEnd": "arrow"},
+         "toNode": "card-4", "toSide": "top", "toEnd": "arrow", "label": "branch"},
+        {"id": "edge:card-4:card-5", "fromNode": "card-4", "fromSide": "bottom",
+         "toNode": "card-5", "toSide": "top", "toEnd": "arrow"},
     ],
 }
 files = {
-    "U1.md": markdown[u1],
-    "H1.md": markdown[h1],
-    "U2.md": markdown[u2],
-    "A2.md": markdown[a2],
+    "root-chat-a.md": markdown[root],
+    "request-U1.md": markdown[u1],
+    "reply-H1.md": markdown[h1],
+    "request-U2.md": markdown[u2],
+    "reply-A2.md": markdown[a2],
 }
 ```
 
-连线结果为 `card-1 → card-2 ──branch──→ card-3 → card-4`。Branch 锚点 A1 位于 `h1` 内，因此标签标在 `h1 → u2` 的连线上。
+连线结果为 `card-1 → card-2 → card-3 ──branch──→ card-4 → card-5`。Branch 锚点 A1 位于 `h1` 内，因此标签标在 `h1 → u2` 的连线上。
 
 ### 5.8 `phase_write.write(...) → None`
 
@@ -889,10 +912,11 @@ Canvas 和 Markdown 使用 UTF-8。
 ```text
 output/
 ├── chatgpt-to-ob-canvas.canvas
-├── U1.md
-├── H1.md
-├── U2.md
-├── A2.md
+├── root-chat-a.md
+├── request-U1.md
+├── reply-H1.md
+├── request-U2.md
+├── reply-A2.md
 └── assets/
     └── tree.png
 ```

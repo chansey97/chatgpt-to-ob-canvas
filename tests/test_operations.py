@@ -51,10 +51,23 @@ class OperationTests(unittest.TestCase):
         self.assertIn(operations[c3]["origin_conversation_id"], c1.messages)
         self.assertNotEqual(operations[c3]["anchor_message_id"], operations[c1]["anchor_message_id"])
 
-    def test_r05_entry_cards_have_no_edit_operation(self):
+    def test_r05_later_entry_is_an_edit_and_both_branches_are_preserved(self):
         prompts, operations = inspect_sample(5)
         self.assertEqual({n: op["type"] for n, op in operations.items()},
-                         {prompts["R05-C1"]: "branch", prompts["R05-C2"]: "branch"})
+                         {prompts["R05-Q0-v1"]: "edit", prompts["R05-C1"]: "branch",
+                          prompts["R05-C2"]: "branch"})
+
+    def test_root_edits_require_an_earlier_start_in_the_same_conversation(self):
+        def start(key, time):
+            return key, "root", "user", {"create_time": time}
+
+        raw = raw_for(
+            conversation([start("A", 1), start("shared", None)], "left"),
+            conversation([start("shared", None), start("B", 2), start("C", 2)], "right"),
+        )
+        roots = merge(build_turns(raw))
+        self.assertEqual(len(roots), 1)
+        self.assertFalse(detect(raw, roots))
 
     def test_r06_shared_retry_followed_by_a_branch_and_an_ordinary_edge(self):
         prompts, operations = inspect_sample(6)

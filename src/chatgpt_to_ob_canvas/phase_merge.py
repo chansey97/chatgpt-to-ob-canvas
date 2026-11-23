@@ -1,4 +1,4 @@
-from .model import Node
+from .model import Root
 
 
 def _starting_ids(root):
@@ -7,7 +7,8 @@ def _starting_ids(root):
 
 def _combine(*trees):
     """Copy matched siblings together, retaining every source's member order."""
-    root = Node("root")
+    sources = frozenset(source for tree in trees for source in tree.conversation_ids)
+    root = Root(sources)
     pending = [(root, trees)]
     while pending:
         destination, parents = pending.pop()
@@ -25,7 +26,7 @@ def _combine(*trees):
                     by_member[key] = group
         for group in groups:
             messages = {source: ids.copy() for child in group for source, ids in child.messages.items()}
-            merged = Node(group[0].kind, messages=messages)
+            merged = type(group[0])(messages=messages)
             destination.children.append(merged)
             pending.append((merged, group))
     return root
@@ -50,4 +51,4 @@ def merge(local_roots):
                 current = combined
         remaining.append(_combine(tree) if current is tree else current)
         roots = remaining
-    return sorted(roots, key=lambda root: min(source for child in root.children for source in child.messages))
+    return sorted(roots, key=lambda root: min(root.conversation_ids))

@@ -21,13 +21,13 @@ def cli(*args, cwd, command=None):
 
 class CliTests(unittest.TestCase):
     def test_all_sample_zips_and_directories_in_both_modes(self):
-        # Each row gives the expected number of cards, starting requests, and incoming labels.
+        # Each row gives the expected number of cards, roots, and labeled edges.
         expected = [
-            (8, 2, {}), (14, 1, {"edit": 2}), (8, 1, {"retry": 2}), (14, 1, {"branch": 3}),
-            (10, 2, {"branch": 2}), (11, 1, {"edit": 1, "retry": 1, "branch": 1}),
-            (4, 1, {}), (6, 1, {}), (6, 1, {"branch": 1}),
+            (10, 2, {}), (15, 1, {"edit": 2}), (9, 1, {"retry": 2}), (15, 1, {"branch": 3}),
+            (11, 1, {"edit": 1, "branch": 2}), (12, 1, {"edit": 1, "retry": 1, "branch": 1}),
+            (5, 1, {}), (7, 1, {}), (7, 1, {"branch": 1}),
         ]
-        for number, (cards, starts, labels) in enumerate(expected, 1):
+        for number, (cards, root_count, labels) in enumerate(expected, 1):
             with self.subTest(sample=number), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 archive_path = sample(number)
@@ -44,7 +44,11 @@ class CliTests(unittest.TestCase):
                 file_canvas = json.loads((file_dir / CANVAS_NAME).read_text(encoding="utf-8"))
                 nodes, edges = text_canvas["nodes"], text_canvas["edges"]
                 self.assertEqual(len(nodes), cards)
-                self.assertEqual(len(edges), cards - starts)
+                root_ids = {n["id"] for n in nodes if n["text"].endswith("\n\n## Conversation root")}
+                self.assertEqual(len(root_ids), root_count)
+                self.assertEqual(Counter(e["toNode"] for e in edges),
+                                 {n["id"]: 1 for n in nodes if n["id"] not in root_ids})
+                self.assertEqual(len(edges), cards - root_count)
                 self.assertEqual(Counter(e["label"] for e in edges if "label" in e), labels)
                 self.assertEqual(edges, file_canvas["edges"])
                 md_files = set()
@@ -53,12 +57,24 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(f["type"], "file")
                     self.assertTrue(f["file"].startswith("Imports/Chats/"))
                     filename = f["file"].removeprefix("Imports/Chats/")
+                    if t["id"] in root_ids:
+                        first_source = json.loads(t["text"].splitlines()[2].split(": ", 1)[1])
+                        self.assertEqual(filename, f"root-{first_source}.md")
+                    elif t["text"].split("\n---\n\n", 1)[1].startswith("## You\n"):
+                        self.assertTrue(filename.startswith("request-"))
+                    else:
+                        self.assertTrue(filename.startswith("reply-"))
                     md_files.add(filename)
                     self.assertEqual(t["text"], (file_dir / filename).read_text(encoding="utf-8"))
                     for key in ["id", "x", "y", "width", "height"]:
                         self.assertEqual(t[key], f[key])
                 if number == 3:
                     self.assertEqual(sum(n["text"].endswith("\n\n晴天") for n in nodes), 3)
+                if number == 5:
+                    v0, = (n["id"] for n in nodes if "[R05-Q0-v0]" in n["text"])
+                    v1, = (n["id"] for n in nodes if "[R05-Q0-v1]" in n["text"])
+                    self.assertEqual({e["toNode"]: e.get("label") for e in edges if e["fromNode"] in root_ids},
+                                     {v0: None, v1: "edit"})
                 for directory, extra in [(text_dir, set()), (file_dir, md_files)]:
                     actual = {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
                     self.assertEqual(actual, {CANVAS_NAME, *resources, *extra})

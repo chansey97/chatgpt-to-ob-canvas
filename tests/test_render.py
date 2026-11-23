@@ -6,10 +6,11 @@ import unittest
 from contextlib import redirect_stderr
 from zipfile import ZipFile
 
+from chatgpt_to_ob_canvas.model import Root
 from chatgpt_to_ob_canvas.phase_build_turns import build_turns
 from chatgpt_to_ob_canvas.phase_load import load
 from chatgpt_to_ob_canvas.phase_merge import merge
-from chatgpt_to_ob_canvas.phase_render import is_explicit, render
+from chatgpt_to_ob_canvas.phase_render import is_explicit, ordered_root_sources, render
 from tests.support import SAMPLES, conversation, raw_for, sample
 
 
@@ -76,6 +77,17 @@ class SampleRenderTests(unittest.TestCase):
 
 
 class RenderTests(unittest.TestCase):
+    def test_root_sources_sort_by_conversation_time_then_id_with_missing_times_last(self):
+        rows = [("U", "root", "user")]
+        a, b, c = [conversation(rows, source) for source in "abc"]
+        del a["create_time"]
+        raw = raw_for(c, b, a)
+        roots = merge(build_turns(raw))
+        root, = roots
+        self.assertEqual(ordered_root_sources(raw, roots)[root], ["b", "c", "a"])
+        b["create_time"] = c["create_time"] = None
+        self.assertEqual(ordered_root_sources(raw, roots)[root], ["a", "b", "c"])
+
     def test_stable_topological_order_sources_and_preferred_copy(self):
         rows = [("U", "root", "user"), ("H", "U", "assistant")]
         conversations = []
@@ -85,6 +97,10 @@ class RenderTests(unittest.TestCase):
             c["mapping"]["H"]["message"]["content"]["parts"] = ["先读 " + source]
             conversations.append(c)
         cards, _ = rendered(raw_for(*reversed(conversations)))
+        root, = (n for n in cards if isinstance(n, Root))
+        frontmatter, body = cards[root].split("\n---\n\n")
+        self.assertEqual(re.findall(r'conversation_id: "(.)"', frontmatter), ["z", "a", "b"])
+        self.assertEqual(body, "## Conversation root")
         body, = (s for n, s in cards.items() if n.kind == "reply")
         self.assertEqual(re.findall(r'conversation_id: "(.)"', body), ["z", "a", "b"])
         title = re.search(r"title: (.*)", body)[1]

@@ -6,7 +6,7 @@ from itertools import pairwise
 
 from .assets import Asset, locate, media_pointer, message_assets, reference_name
 from .markdown_links import markdown_text
-from .model import walk
+from .model import Request, Root, walk
 
 
 def _ordered_messages(node, sources):
@@ -147,24 +147,38 @@ def _message_body(message, source, members, resources):
     return "\n".join([heading, *(f"> {line}" if line else ">" for line in body.splitlines())])
 
 
-def render(raw, roots):
-    conversations = raw["conversations"]
-    markdown = {}
-    resources = set()
-
+def _ordered_sources(sources, conversations):
     def source_key(source):
         time = conversations[source].get("create_time")
         return time is None, time, source
 
+    return sorted(sources, key=source_key)
+
+
+def ordered_root_sources(raw, roots):
+    return {root: _ordered_sources(root.conversation_ids, raw["conversations"]) for root in roots}
+
+
+def render(raw, roots, *, root_sources=None):
+    conversations = raw["conversations"]
+    markdown = {}
+    resources = set()
+    if root_sources is None:
+        root_sources = ordered_root_sources(raw, roots)
+
     for _, node in walk(roots):
-        sources = sorted(node.messages, key=source_key)
+        sources = root_sources[node] if isinstance(node, Root) else _ordered_sources(node.messages, conversations)
         frontmatter = ["---", "sources:"]
         for source in sources:
             title = conversations[source].get("title") or ""
             frontmatter.extend([f"  - conversation_id: {json.dumps(source, ensure_ascii=False)}",
                                 f"    title: {json.dumps(title, ensure_ascii=False)}"])
         frontmatter.append("---")
-        blocks = ["\n".join(frontmatter), "## You" if node.kind == "request" else "## ChatGPT"]
+        header = "\n".join(frontmatter)
+        if isinstance(node, Root):
+            markdown[node] = header + "\n\n## Conversation root"
+            continue
+        blocks = [header, "## You" if isinstance(node, Request) else "## ChatGPT"]
         for key, owners in _ordered_messages(node, sources):
             source = owners[0]
             message = conversations[source]["mapping"][key]["message"]

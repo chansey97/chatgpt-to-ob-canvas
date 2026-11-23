@@ -1,20 +1,20 @@
 from collections import defaultdict
 
-from .model import walk
+from .model import Reply, Request, Root, walk
 
 
 def _mark_versions(parent, conversations, operations):
-    kind = "reply" if parent.kind == "request" else "request"
+    version_type = Reply if isinstance(parent, Request) else Request
     siblings = defaultdict(list)
     for child in parent.children:
-        if child.kind == kind:
+        if isinstance(child, version_type):
             for source, ids in child.messages.items():
                 message = conversations[source]["mapping"][ids[0]]["message"]
                 siblings[source].append((child, message))
     for versions in siblings.values():
         if len(versions) < 2:
             continue
-        if kind == "reply":
+        if version_type is Reply:
             for node, message in versions:
                 metadata = message.get("metadata") or {}
                 if message["author"]["role"] == "assistant" and metadata.get("message_type") == "variant":
@@ -66,6 +66,8 @@ def detect(raw, roots):
     starts = {child for root in roots for child in root.children}
     for _, node in walk(roots):
         _mark_versions(node, conversations, operations)
+        if isinstance(node, Root):
+            continue
         for source, ids in node.messages.items():
             nodes[source].update(dict.fromkeys(ids, node))
     for source in sorted(conversations):

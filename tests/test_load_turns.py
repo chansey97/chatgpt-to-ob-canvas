@@ -6,6 +6,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from zipfile import ZipFile
 
+from chatgpt_to_ob_canvas.model import Reply, Request, Root
 from chatgpt_to_ob_canvas.phase_build_turns import build_turns
 from chatgpt_to_ob_canvas.phase_load import load
 from tests.support import conversation, raw_for, sample
@@ -73,11 +74,12 @@ class BuildTests(unittest.TestCase):
             ("X", "A", "user"), ("Y", "A", "user"),
         ]))
         root, = build_turns(raw)
-        self.assertEqual(root.messages, {})
+        self.assertIsInstance(root, Root)
+        self.assertEqual(root.conversation_ids, frozenset({"chat"}))
         u, v = root.children
         self.assertEqual(v.messages, {"chat": ["V"]})
         w, a, b = u.children
-        self.assertEqual([w.kind, a.kind, b.kind], ["request", "reply", "reply"])
+        self.assertEqual([type(w), type(a), type(b)], [Request, Reply, Reply])
         self.assertEqual(a.messages, {"chat": ["H", "A"]})
         self.assertEqual([n.messages["chat"] for n in a.children], [["X"], ["Y"]])
 

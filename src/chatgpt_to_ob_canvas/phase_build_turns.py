@@ -1,6 +1,6 @@
 import sys
 
-from .model import Node
+from .model import Reply, Request, Root
 
 
 def _is_user(entry):
@@ -19,7 +19,7 @@ def _next_users(mapping, children):
 
 
 def _build(source, mapping):
-    root = Node("root")
+    root = Root(frozenset({source}))
     original_root = next((entry for entry in mapping.values() if entry["parent"] is None), None)
     if original_root is None or not original_root["children"]:
         raise ValueError(f"Conversation {source} is missing its root or initial user message")
@@ -27,12 +27,12 @@ def _build(source, mapping):
     while pending:
         parent, key = pending.pop()
         entry = mapping[key]
-        kind = "request" if _is_user(entry) else "reply"
         members = [key]
-        node = Node(kind, messages={source: members})
+        node_type = Request if _is_user(entry) else Reply
+        node = node_type(messages={source: members})
         parent.children.append(node)
         children = entry["children"]
-        while kind == "reply" and children:
+        while isinstance(node, Reply) and children:
             continuations = [child for child in children if not _is_user(mapping[child])]
             if len(continuations) < len(children):
                 if continuations:

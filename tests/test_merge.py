@@ -1,31 +1,36 @@
 import itertools
 import unittest
 
-from chatgpt_to_ob_canvas.model import walk
+from chatgpt_to_ob_canvas.model import Root, walk
 from chatgpt_to_ob_canvas.phase_build_turns import build_turns
 from chatgpt_to_ob_canvas.phase_load import load
 from chatgpt_to_ob_canvas.phase_merge import merge, merge_tree
 from tests.support import conversation, raw_for, sample
 
 
-def structure(root):
-    return (root.kind, sorted(root.messages.items()), sorted(structure(n) for n in root.children))
+def structure(node):
+    sources = sorted(node.conversation_ids) if isinstance(node, Root) else sorted(node.messages.items())
+    return node.kind, sources, sorted(structure(n) for n in node.children)
 
 
 class MergeTests(unittest.TestCase):
     def test_r01_independent_chats_with_identical_text(self):
         roots = merge(build_turns(load(sample(1))))
         self.assertEqual(len(roots), 2)
-        self.assertEqual([len(list(walk([root]))) for root in roots], [4, 4])
+        self.assertEqual([len(list(walk([root]))) for root in roots], [5, 5])
         starts = [next(root.children[0].member_ids()) for root in roots]
         self.assertNotEqual(*starts)
         self.assertIsNone(merge_tree(*roots))
 
     def test_r05_bridge_combines_both_entry_points_in_every_order(self):
-        local = build_turns(load(sample(5)))
+        raw = load(sample(5))
+        local = build_turns(raw)
         expected = structure(merge(local)[0])
         for permutation in itertools.permutations(local):
             root, = merge(permutation)
+            self.assertIsInstance(root.conversation_ids, frozenset)
+            self.assertEqual(root.conversation_ids, set(raw["conversations"]))
+            self.assertEqual(root.conversation_ids, {s for child in root.children for s in child.messages})
             self.assertEqual(len(root.children), 2)
             self.assertEqual([len(n.messages) for n in root.children], [2, 2])
             self.assertEqual(structure(root), expected)
@@ -47,4 +52,5 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(a.children[0].children[0].messages, {"a": ["H", "A"]})
         self.assertFalse({n for _, n in walk([first])} & {n for _, n in walk([a, b])})
         lone, = merge([a])
+        self.assertEqual(lone.conversation_ids, frozenset({"a"}))
         self.assertIsNot(lone.children[0], a.children[0])

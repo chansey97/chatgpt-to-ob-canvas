@@ -1,31 +1,31 @@
 import itertools
 import unittest
 
-from chatgpt_to_ob_canvas.model import Node
+from chatgpt_to_ob_canvas.model import Reply, Request, Root
 from chatgpt_to_ob_canvas.phase_canvas import build
 from chatgpt_to_ob_canvas.phase_layout import layout
 
 
 class LayoutCanvasTests(unittest.TestCase):
     def setUp(self):
-        def card(kind, key, children=()):
-            return Node(kind, list(children), {"a": [key]})
-
-        self.leaves = [card("request", key) for key in ["Z", "W", "X"]]
-        self.reply = Node("reply", self.leaves[:2], {"b": ["S", "A"], "a": ["H", "A"]})
-        self.later = card("reply", "T", self.leaves[2:])
-        self.entry = card("request", "U", [self.later, self.reply])
-        self.separate = card("request", "V")
-        self.roots = [Node("root", [self.separate, self.entry])]
+        self.leaves = [Request({"a": [key]}) for key in ["Z", "W", "X"]]
+        self.reply = Reply({"b": ["S", "A"], "a": ["H", "A"]}, children=self.leaves[:2])
+        self.later = Reply({"a": ["T"]}, children=self.leaves[2:])
+        self.entry = Request({"b": ["U"], "a": ["U"]}, children=[self.later, self.reply])
+        self.separate = Request({"a": ["V"]})
+        self.root = Root(frozenset({"a", "b"}), children=[self.separate, self.entry])
+        self.roots = [self.root]
         self.markdown = {n: "## You\n\n短句" for n in [*self.leaves, self.reply, self.later, self.entry, self.separate]}
         self.markdown[self.reply] = "## ChatGPT\n\n" + "段落\n" * 200
+        self.markdown[self.root] = "## Conversation root"
 
     def test_centering_subtree_spacing_and_stable_order(self):
         pos = layout(self.roots, self.markdown)
         self.assertEqual(set(pos), set(self.markdown))
         self.assertEqual(pos[self.reply]["height"], 1200)
         self.assertEqual(pos[self.later]["height"], 260)
-        self.assertEqual((pos[self.entry]["y"], pos[self.separate]["y"]), (0, 0))
+        self.assertEqual(pos[self.root]["y"], 0)
+        self.assertEqual((pos[self.entry]["y"], pos[self.separate]["y"]), (400, 400))
         self.assertLess(pos[self.leaves[1]]["x"], pos[self.leaves[0]]["x"])
         self.assertEqual(pos[self.separate]["x"] - (pos[self.leaves[2]]["x"] + 640), 220)
         for node, p in pos.items():
@@ -42,10 +42,10 @@ class LayoutCanvasTests(unittest.TestCase):
 
     def test_height_counts_visible_text_width_links_and_images(self):
         node = self.separate
-        roots = [Node("root", [node])]
+        root = Root(frozenset({"a"}), children=[node])
 
         def height(body):
-            return layout(roots, {node: body})[node]["height"]
+            return layout([root], {root: "## Conversation root", node: body})[node]["height"]
 
         base = "## You\n\n" + "x\n" * 12
         header = "---\nsources:\n  - title: " + "字" * 1000 + "\n---\n\n"
@@ -61,12 +61,14 @@ class LayoutCanvasTests(unittest.TestCase):
     def test_canvas_modes_preorder_edge_labels_and_file_naming(self):
         pos = layout(self.roots, self.markdown)
         ops = {self.later: {"type": "retry"}}
+        root_sources = {self.root: ["b", "a"]}
         text, empty = build(self.roots, ops, self.markdown, pos)
-        files_canvas, files = build(self.roots, ops, self.markdown, pos, mode="file", vault_prefix=r"Imports\ChatGPT/")
+        files_canvas, files = build(self.roots, ops, self.markdown, pos, mode="file",
+                                    vault_prefix=r"Imports\ChatGPT/", root_sources=root_sources)
         self.assertFalse(empty)
         self.assertEqual(text["edges"], files_canvas["edges"])
-        self.assertEqual(len(text["edges"]), 5)
-        order = ["U", "H", "W", "Z", "T", "X", "V"]
+        self.assertEqual(len(text["edges"]), 7)
+        order = ["root-b", "request-U", "reply-H", "request-W", "request-Z", "reply-T", "request-X", "request-V"]
         for i, (key, t, f) in enumerate(zip(order, text["nodes"], files_canvas["nodes"], strict=True), 1):
             self.assertEqual(t["id"], f"card-{i}")
             self.assertEqual(f["file"], f"Imports/ChatGPT/{key}.md")
@@ -74,9 +76,9 @@ class LayoutCanvasTests(unittest.TestCase):
             self.assertEqual({field: t[field] for field in ["id", "x", "y", "width", "height"]},
                              {field: f[field] for field in ["id", "x", "y", "width", "height"]})
         labeled, = (e for e in text["edges"] if "label" in e)
-        self.assertEqual(labeled, {"id": "edge:card-1:card-5", "fromNode": "card-1", "fromSide": "bottom",
-                                   "toNode": "card-5", "toSide": "top", "toEnd": "arrow", "label": "retry"})
+        self.assertEqual(labeled, {"id": "edge:card-2:card-6", "fromNode": "card-2", "fromSide": "bottom",
+                                   "toNode": "card-6", "toSide": "top", "toEnd": "arrow", "label": "retry"})
         self.reply.messages["b"].append("last")
-        _, files = build(self.roots, ops, self.markdown, pos, mode="file")
-        self.assertIn("S.md", files)
-        self.assertNotIn("H.md", files)
+        _, files = build(self.roots, ops, self.markdown, pos, mode="file", root_sources=root_sources)
+        self.assertIn("reply-S.md", files)
+        self.assertNotIn("reply-H.md", files)
