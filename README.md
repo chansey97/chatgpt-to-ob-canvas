@@ -1,6 +1,8 @@
 # chatgpt-to-ob-canvas
 
-把 ChatGPT Exporter 导出的聊天转换成 Obsidian Canvas。每棵对话树从一张 `Conversation root` 卡片开始，每个提问和回答各占一张卡片，分支聊天的公共历史只显示一次。连线上的 `edit`、`retry` 和 `branch` 分别表示编辑提问、重新生成回答和创建分支。编辑首条提问时，原版和新版都接在同一张入口卡下，通往新版的连线标为 `edit`。
+把 ChatGPT Exporter 导出的聊天转换成 Obsidian Canvas。
+
+每棵对话树从一张 `Conversation root` 入口卡片开始，每个提问和回答各占一张卡片，分支聊天的公共历史只显示一次。连线上的 `edit`、`retry` 和 `branch` 分别表示编辑提问、重新生成回答和创建分支。编辑首条提问时，原版和新版都接在同一张入口卡下，通往新版的连线标为 `edit`。
 
 ## 安装与运行
 
@@ -21,7 +23,7 @@ chatgpt-to-ob-canvas extracted-directory -o MyVault/Imports/ChatGPT --mode file 
 
 `--vault-prefix` 填写输出目录相对于 Vault 根目录的路径。两种模式都会复制正文或折叠块引用的包内资源。若导出包缺少原件，卡片会显示文件名和缺失提示。转换在本地完成。
 
-File Mode 的入口、提问和回答文件分别使用 `root-`、`request-` 和 `reply-` 前缀。入口卡的 `sources` 按聊天创建时间列出整棵树的来源，入口文件取首项的 Conversation ID 命名。例如，R05 的原聊天和两个分支共用一个入口文件。
+File Mode 的入口、提问和回答文件分别使用 `root-`、`request-` 和 `reply-` 前缀。入口卡的 `sources` 按聊天创建时间列出整棵树的来源，入口文件取首项的 Conversation ID 命名。
 
 提问文件使用该条用户消息的 ID。回答文件使用各来源合并后排在第一条的消息 ID，即使这条消息在卡片中折叠显示。
 
