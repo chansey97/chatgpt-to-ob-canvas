@@ -30,7 +30,7 @@ def _card_height(markdown):
     return max(260, min(1200, 100 + lines * 22 + images * 340))
 
 
-def layout(roots, markdown):
+def layout(roots, cards):
     positions = {}
     x = 0
     for parent, node in walk(roots):
@@ -41,7 +41,7 @@ def layout(roots, markdown):
                 x += 220 - 80  # Keep 220 px between initial request subtrees.
             above = positions[parent]
             y = above["y"] + above["height"] + 140
-        positions[node] = {"x": x, "y": y, "width": WIDTH, "height": _card_height(markdown[node])}
+        positions[node] = {"x": x, "y": y, "width": WIDTH, "height": _card_height(cards[node]["text"])}
         if not node.children:
             x += WIDTH + 80
 

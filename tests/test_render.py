@@ -10,7 +10,7 @@ from chatgpt_to_ob_canvas.model import Root
 from chatgpt_to_ob_canvas.phase_build_turns import build_turns
 from chatgpt_to_ob_canvas.phase_load import load
 from chatgpt_to_ob_canvas.phase_merge import merge
-from chatgpt_to_ob_canvas.phase_render import is_explicit, ordered_root_sources, render
+from chatgpt_to_ob_canvas.phase_render import is_explicit, render
 from tests.support import SAMPLES, conversation, raw_for, sample
 
 
@@ -21,7 +21,7 @@ def rendered(raw):
 def one_reply(fields, members=()):
     conv = conversation([("U", "root", "user"), ("A", "U", "assistant", fields)])
     cards, resources = rendered(raw_for(conv, members=members))
-    reply, = (body for node, body in cards.items() if node.kind == "reply")
+    reply, = (card["text"] for node, card in cards.items() if node.kind == "reply")
     return reply, resources
 
 
@@ -30,7 +30,7 @@ class SampleRenderTests(unittest.TestCase):
         raw = load(sample(7))
         with redirect_stderr(io.StringIO()) as warnings:
             cards, resources = rendered(raw)
-        requests = [(n, s) for n, s in cards.items() if n.kind == "request"]
+        requests = [(node, card["text"]) for node, card in cards.items() if node.kind == "request"]
         (first, body), (second, repeat) = requests
         images = re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", body)
         (cat, cat_path), (lion, lion_path) = images
@@ -55,7 +55,7 @@ class SampleRenderTests(unittest.TestCase):
     def test_r08_markdown_math_missing_files_and_folded_extractions(self):
         cards, resources = rendered(load(sample(8)))
         self.assertFalse(resources)
-        all_text = "\n".join(cards.values())
+        all_text = "\n".join(card["text"] for card in cards.values())
         for name in ["Essence Pattern.pdf", "sample-note.md", "ctoc-r08-result.md"]:
             self.assertIn(name + " (original file not included in the export)", all_text)
         visible = "\n".join(line for line in all_text.splitlines() if not line.startswith(">"))
@@ -69,7 +69,7 @@ class SampleRenderTests(unittest.TestCase):
     def test_r09_single_visible_image_after_folded_tool_invocation(self):
         cards, resources = rendered(load(sample(9)))
         path, = resources
-        body, = (s for s in cards.values() if "](" + path + ")" in s)
+        body, = (card["text"] for card in cards.values() if f"]({path})" in card["text"])
         self.assertEqual(body.count("](" + path + ")"), 1)
         self.assertEqual(body.count("  - conversation_id:"), 2)
         self.assertEqual(body.count("> [!note]-"), 1)
@@ -84,9 +84,12 @@ class RenderTests(unittest.TestCase):
         raw = raw_for(c, b, a)
         roots = merge(build_turns(raw))
         root, = roots
-        self.assertEqual(ordered_root_sources(raw, roots)[root], ["b", "c", "a"])
-        b["create_time"] = c["create_time"] = None
-        self.assertEqual(ordered_root_sources(raw, roots)[root], ["a", "b", "c"])
+        for time, expected in [(1, ["b", "c", "a"]), (None, ["a", "b", "c"])]:
+            with self.subTest(time=time):
+                b["create_time"] = c["create_time"] = time
+                cards, _ = render(raw, roots)
+                self.assertEqual(cards[root]["representative_id"], expected[0])
+                self.assertEqual(re.findall(r'conversation_id: "(.)"', cards[root]["text"]), expected)
 
     def test_stable_topological_order_sources_and_preferred_copy(self):
         rows = [("U", "root", "user"), ("H", "U", "assistant")]
@@ -98,10 +101,15 @@ class RenderTests(unittest.TestCase):
             conversations.append(c)
         cards, _ = rendered(raw_for(*reversed(conversations)))
         root, = (n for n in cards if isinstance(n, Root))
-        frontmatter, body = cards[root].split("\n---\n\n")
+        request, = root.children
+        reply, = request.children
+        self.assertEqual(cards[root]["representative_id"], "z")
+        self.assertEqual(cards[request]["representative_id"], "U")
+        self.assertEqual(cards[reply]["representative_id"], "H")
+        frontmatter, body = cards[root]["text"].split("\n---\n\n")
         self.assertEqual(re.findall(r'conversation_id: "(.)"', frontmatter), ["z", "a", "b"])
         self.assertEqual(body, "## Conversation root")
-        body, = (s for n, s in cards.items() if n.kind == "reply")
+        body = cards[reply]["text"]
         self.assertEqual(re.findall(r'conversation_id: "(.)"', body), ["z", "a", "b"])
         title = re.search(r"title: (.*)", body)[1]
         self.assertEqual(json.loads(title), conversations[0]["title"])

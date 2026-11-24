@@ -147,41 +147,36 @@ def _message_body(message, source, members, resources):
     return "\n".join([heading, *(f"> {line}" if line else ">" for line in body.splitlines())])
 
 
-def _ordered_sources(sources, conversations):
+def render(raw, roots):
+    conversations = raw["conversations"]
+    cards = {}
+    resources = set()
+
     def source_key(source):
         time = conversations[source].get("create_time")
         return time is None, time, source
 
-    return sorted(sources, key=source_key)
-
-
-def ordered_root_sources(raw, roots):
-    return {root: _ordered_sources(root.conversation_ids, raw["conversations"]) for root in roots}
-
-
-def render(raw, roots, *, root_sources=None):
-    conversations = raw["conversations"]
-    markdown = {}
-    resources = set()
-    if root_sources is None:
-        root_sources = ordered_root_sources(raw, roots)
-
     for _, node in walk(roots):
-        sources = root_sources[node] if isinstance(node, Root) else _ordered_sources(node.messages, conversations)
+        source_ids = node.conversation_ids if isinstance(node, Root) else node.messages
+        sources = sorted(source_ids, key=source_key)
         frontmatter = ["---", "sources:"]
         for source in sources:
             title = conversations[source].get("title") or ""
             frontmatter.extend([f"  - conversation_id: {json.dumps(source, ensure_ascii=False)}",
                                 f"    title: {json.dumps(title, ensure_ascii=False)}"])
         frontmatter.append("---")
-        header = "\n".join(frontmatter)
+        blocks = ["\n".join(frontmatter)]
         if isinstance(node, Root):
-            markdown[node] = header + "\n\n## Conversation root"
-            continue
-        blocks = [header, "## You" if isinstance(node, Request) else "## ChatGPT"]
-        for key, owners in _ordered_messages(node, sources):
-            source = owners[0]
-            message = conversations[source]["mapping"][key]["message"]
-            blocks.append(_message_body(message, source, raw["members"], resources))
-        markdown[node] = "\n\n".join(blocks)
-    return markdown, resources
+            representative_id = sources[0]
+            blocks.append("## Conversation root")
+        else:
+            representative_id = None
+            blocks.append("## You" if isinstance(node, Request) else "## ChatGPT")
+            for message_id, owners in _ordered_messages(node, sources):
+                if representative_id is None:
+                    representative_id = message_id
+                source = owners[0]
+                message = conversations[source]["mapping"][message_id]["message"]
+                blocks.append(_message_body(message, source, raw["members"], resources))
+        cards[node] = {"representative_id": representative_id, "text": "\n\n".join(blocks)}
+    return cards, resources

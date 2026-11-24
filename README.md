@@ -23,6 +23,8 @@ chatgpt-to-ob-canvas extracted-directory -o MyVault/Imports/ChatGPT --mode file 
 
 File Mode 的入口、提问和回答文件分别使用 `root-`、`request-` 和 `reply-` 前缀。入口卡的 `sources` 按聊天创建时间列出整棵树的来源，入口文件取首项的 Conversation ID 命名。例如，R05 的原聊天和两个分支共用一个入口文件。
 
+提问文件使用该条用户消息的 ID。回答文件使用各来源合并后排在第一条的消息 ID，即使这条消息在卡片中折叠显示。
+
 ## 运行测试
 
 安装项目后，在仓库根目录运行 `python -m unittest discover -v`。测试使用 `samples/` 下的导出包和临时目录。

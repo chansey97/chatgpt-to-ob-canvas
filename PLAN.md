@@ -181,7 +181,7 @@ Conversation ID 取 `conversation_id`，未提供时取顶层 `id`。`mapping` �
   → build_turns → local_roots（每个 Conversation 的本地对话树根）
   → merge → roots（合并后各棵对话树的根）
   → detect → operations
-  → render → markdown、resources
+  → render → cards、resources
   → layout → positions
   → canvas → canvas、files
   → write → 文件
@@ -202,12 +202,10 @@ def convert(input_path, output_path, *, mode="text", vault_prefix=""):
     local_roots = phase_build_turns.build_turns(raw)
     roots = phase_merge.merge(local_roots)
     operations = phase_operations.detect(raw, roots)
-    root_sources = phase_render.ordered_root_sources(raw, roots)
-    markdown, resources = phase_render.render(raw, roots, root_sources=root_sources)
-    positions = phase_layout.layout(roots, markdown)
+    cards, resources = phase_render.render(raw, roots)
+    positions = phase_layout.layout(roots, cards)
     canvas, files = phase_canvas.build(
-        roots, operations, markdown, positions,
-        mode=mode, vault_prefix=vault_prefix, root_sources=root_sources,
+        roots, operations, cards, positions, mode=mode, vault_prefix=vault_prefix,
     )
     phase_write.write(
         raw, canvas, files, resources, output_path,
@@ -473,28 +471,28 @@ operations = {
 | Edit | 同一 Root 或同一 Reply 下的多个 Request | 只比较在同一 Conversation 中出现的兄弟 Request。若其中一条 User Message 的 `create_time` 严格晚于另一条，其入边标为 `edit`。时间缺失或相同的两条消息本身无法确定先后 |
 | Branch | 含特殊字段的 `Node` | 用 `metadata.branching_from_conversation_id` 确定 Branch 锚点位置。找到锚点后的第一个新增节点，将其入边标为 `branch` |
 
-### 5.5 `phase_render.render(raw, roots, *, root_sources=None) → (markdown, resources)`
+### 5.5 `phase_render.render(raw, roots) → (cards, resources)`
 
-**用途** 为合并后的每个 Root、Request 和 Reply 各生成一份 Markdown，并收集实际引用的包内资源。
+**用途** 为合并后的每个 Root、Request 和 Reply 确定代表 ID，生成 Markdown，并收集实际引用的包内资源。
 
 **输入** `raw` 和 `roots`。从每个 Root 开始，沿合并后的对话树访问节点。Root 的 `conversation_ids` 提供整棵树的来源。Request 和 Reply 的 `messages` 提供各来源的成员序列。`raw` 提供 Conversation 创建时间和原始 Message。
 
-**输出** 返回 `(markdown, resources)`：
+**输出** 返回卡片字典和资源集合 `(cards, resources)`。
 
 | 返回值 | 含义 |
 | --- | --- |
-| `markdown: dict[Node, str]` | `markdown[node]` 是该 Root、Request 或 Reply 的完整 Markdown |
+| `cards: dict[Node, dict[str, str]]` | 每项包含两个字符串。`representative_id` 用于 File Mode 文件名，`text` 是卡片的完整 Markdown |
 | `resources: set[str]` | 正文和 callout 实际引用的包内文件相对路径 |
 
 贯穿示例中，五个 `body_*` 分别代表五张卡片的 Markdown。
 
 ```python
-markdown = {
-    root: body_root,
-    u1: body_u1,
-    h1: body_h1,
-    u2: body_u2,
-    a2: body_a2,
+cards = {
+    root: {"representative_id": "chat-a", "text": body_root},
+    u1: {"representative_id": "U1", "text": body_u1},
+    h1: {"representative_id": "H1", "text": body_h1},
+    u2: {"representative_id": "U2", "text": body_u2},
+    a2: {"representative_id": "A2", "text": body_a2},
 }
 resources = {"assets/tree.png"}
 ```
@@ -538,7 +536,7 @@ resources = {"assets/tree.png"}
 - 创建时间相同时，按 Conversation ID 字典序排列。
 - `create_time` 缺失或为 `null` 的来源排在后面，再按 Conversation ID 排列。
 
-这里使用聊天的创建时间。流水线通过 `ordered_root_sources(raw, roots)` 为每个 Root 生成一次有序列表 `root_sources[root]`。渲染时使用全表，File Mode 用首项命名入口文件。单独调用 `render(raw, roots)` 时，由渲染器按同一规则生成列表。
+`render` 按这个顺序将所有来源写入卡片的 YAML。对于 Root，它同时取 `source_order[0]` 作为入口卡的 `representative_id`。
 
 本例假设 chat-a 早于 chat-b 建立，因此：
 
@@ -611,7 +609,9 @@ chat-b：H1 → T2 → A1
 
 此时按构图时首次登记的顺序选择。本例先读取 chat-a，所以先登记 T1，结果为 `H1 → T1 → T2 → A1`。
 
-对每个 Request 或 Reply 都单独执行上述归并。`merged_messages` 只用于本次渲染，原来的 `node.messages` 保持不变。Request 的归并结果只有一个 User Message ID。
+对每个 Request 或 Reply 都单独执行上述归并。`node.messages` 保存各来源的原始序列。`render` 遍历归并结果生成正文时，将第一个 Message ID 记为卡片的 `representative_id`。Request 只有一个 User Message ID。
+
+例如，同一个 Reply 的两份来源分别记录了 `A → T → B` 和 `H → A`。合并后的拓扑顺序是 `H → A → T → B`，所以代表 ID 是 `H`。即使 H 是折叠显示的消息，File Mode 也使用 `reply-H.md`。
 
 **2. 读取原始 Message**
 
@@ -719,11 +719,11 @@ Text Mode 和 File Mode 共用 Markdown 和资源集合。正文中的资源路�
 
 YAML 的 `sources` 按上述顺序列出该节点的各 Conversation ID 及其原始标题。入口卡的 Markdown 由这段 YAML 和英文标题组成。
 
-结果写入 `markdown[node]`。即使 Reply 的成员全部为隐式 Message，也生成对应的 Markdown。
+结果写入 `cards[node]["text"]`。即使 Reply 的成员全部为隐式 Message，也生成对应的 Markdown。
 
 **贯穿示例** 沿用前文的 `root`、`u1`、`h1`、`u2` 和 `a2`。前面已将 `h1` 的两份来源序列归并为 `H1 → T1 → A1`。下面展示最终生成的 Markdown。
 
-`markdown[root]` 记录了原聊天和分支两个来源。
+`cards[root]["text"]` 记录了原聊天和分支两个来源。
 
 ```markdown
 ---
@@ -737,7 +737,7 @@ sources:
 ## Conversation root
 ```
 
-以下是 `markdown[u1]` 的完整内容。
+以下是 `cards[u1]["text"]` 的完整内容。
 
 ```markdown
 ---
@@ -753,7 +753,7 @@ sources:
 请画一棵树。
 ```
 
-`markdown[h1]` 的完整内容如下。H1、T1 各有一个可单独展开的 callout，原始成员 A1 的公开答复和图片在这张 Reply 卡片内直接显示。
+`cards[h1]["text"]` 的完整内容如下。H1、T1 各有一个可单独展开的 callout，原始成员 A1 的公开答复和图片在这张 Reply 卡片内直接显示。
 
 ```markdown
 ---
@@ -777,15 +777,15 @@ sources:
 ![树的示意图](assets/tree.png)
 ```
 
-`markdown[u2]` 在 `## You` 下写 U2 的提问。A2 的答复单独写在 `markdown[a2]` 的 `## ChatGPT` 下。这两张卡片的来源都是 chat-b。五张卡片共返回 `resources = {"assets/tree.png"}`。
+`cards[u2]["text"]` 在 `## You` 下写 U2 的提问。A2 的答复单独写在 `cards[a2]["text"]` 的 `## ChatGPT` 下。这两张卡片的来源都是 chat-b。五张卡片共返回 `resources = {"assets/tree.png"}`。
 
-### 5.6 `phase_layout.layout(roots, markdown) → positions`
+### 5.6 `phase_layout.layout(roots, cards) → positions`
 
 **用途** 估算每张卡片的尺寸，再按对话树安排位置。
 
-**输入** `roots` 提供父子关系，`markdown` 提供各节点的内容。
+**输入** `roots` 提供父子关系，`cards[node]["text"]` 提供估算卡片高度所需的 Markdown。
 
-**输出** `positions` 与 `markdown` 使用同一组 Node 作为键。每项保存卡片左上角的坐标 `x`、`y` 和尺寸 `width`、`height`，均为整数像素。
+**输出** `positions` 与 `cards` 使用同一组 Node 作为键。每项保存卡片左上角的坐标 `x`、`y` 和尺寸 `width`、`height`，均为整数像素。
 
 **1. 估算卡片尺寸**
 
@@ -821,7 +821,7 @@ positions = {
 
 **用途** 生成 Canvas 卡片和连线，并确定要写出的 Markdown 文件。
 
-**输入** `roots`、`operations`、`markdown`、`positions`，以及 `mode` 和 `vault_prefix`。File Mode 还需使用与渲染时相同的 `root_sources`。
+**输入** `roots`、`operations`、`cards`、`positions`，以及 `mode` 和 `vault_prefix`。
 
 **输出** 返回 `(canvas, files)`：
 
@@ -838,14 +838,14 @@ positions = {
 
 | 模式 | 卡片字段 | Markdown 文件 |
 | --- | --- | --- |
-| Text Mode | `type: "text"`，`text: markdown[node]` | 不生成 |
-| File Mode | `type: "file"`，`file: <vault_prefix>/<filename>` | `files[filename] = markdown[node]` |
+| Text Mode | `type: "text"`，`text: cards[node]["text"]` | 不生成 |
+| File Mode | `type: "file"`，`file: <vault_prefix>/<filename>` | `files[filename] = cards[node]["text"]` |
 
-File Mode 的文件名 `filename` 随卡片类型确定。
+File Mode 读取 `cards[node]["representative_id"]`，按 `<kind>-<representative_id>.md` 生成文件名。
 
-- Root 使用 `root-<代表 Conversation ID>.md`，代表 ID 取 `root_sources[root][0]`。同一批聊天以不同顺序读入时得到相同文件名。如果之后补入更早的来源，代表 ID 可能改变。
+- Root 使用 `root-<代表 Conversation ID>.md`，ID 对应入口卡 YAML 的第一项来源。同一批聊天以不同顺序读入时得到相同文件名。如果之后补入更早的来源，代表 ID 可能改变。
 - Request 使用 `request-<User Message ID>.md`。
-- Reply 使用 `reply-<首个 Message ID>.md`。从成员数最多的来源序列取首个 Message ID。成员数相同时，选 Conversation ID 字典序最小的来源。
+- Reply 使用 `reply-<首个 Message ID>.md`，ID 取自合并后的拓扑顺序。
 
 卡片的 `file` 相对于 Vault 根目录。`vault_prefix` 为空时，直接取 `filename`。
 
@@ -879,11 +879,11 @@ canvas = {
     ],
 }
 files = {
-    "root-chat-a.md": markdown[root],
-    "request-U1.md": markdown[u1],
-    "reply-H1.md": markdown[h1],
-    "request-U2.md": markdown[u2],
-    "reply-A2.md": markdown[a2],
+    "root-chat-a.md": cards[root]["text"],
+    "request-U1.md": cards[u1]["text"],
+    "reply-H1.md": cards[h1]["text"],
+    "request-U2.md": cards[u2]["text"],
+    "reply-A2.md": cards[a2]["text"],
 }
 ```
 

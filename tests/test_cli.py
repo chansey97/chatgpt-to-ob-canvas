@@ -11,7 +11,7 @@ from zipfile import ZipFile
 
 from chatgpt_to_ob_canvas import __version__
 from chatgpt_to_ob_canvas.phase_write import CANVAS_NAME, write
-from tests.support import sample
+from tests.support import conversation, sample
 
 
 def cli(*args, cwd, command=None):
@@ -80,6 +80,29 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(actual, {CANVAS_NAME, *resources, *extra})
                     for name, data in resources.items():
                         self.assertEqual((directory / name).read_bytes(), data)
+
+    def test_file_mode_reply_name_uses_first_message_in_merged_order(self):
+        prompt = ("U", "root", "user")
+        original = conversation([prompt, ("A", "U", "assistant"), ("T", "A", "tool"),
+                                 ("B", "T", "assistant")], "original")
+        branch = conversation([prompt, ("H", "U", "assistant", {"channel": "analysis"}),
+                               ("A", "H", "assistant")], "branch", created=2)
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            source = work / "export"
+            source.mkdir()
+            for conv in (original, branch):
+                path = source / (conv["conversation_id"] + ".json")
+                path.write_text(json.dumps(conv), encoding="utf-8")
+            result = cli(source, "--mode", "file", cwd=work)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = work / "output"
+            canvas = json.loads((output / CANVAS_NAME).read_text(encoding="utf-8"))
+            self.assertEqual([node["file"] for node in canvas["nodes"]],
+                             ["root-original.md", "request-U.md", "reply-H.md"])
+            body = (output / "reply-H.md").read_text(encoding="utf-8")
+            self.assertEqual([line for line in body.splitlines() if line in {"> H", "A", "> T", "B"}],
+                             ["> H", "A", "> T", "B"])
 
     def test_console_script_version_help_and_relative_input(self):
         scripts = Path(sys.executable).parent
