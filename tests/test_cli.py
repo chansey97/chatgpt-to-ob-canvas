@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import shutil
@@ -6,10 +7,13 @@ import sys
 import tempfile
 import unittest
 from collections import Counter
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from chatgpt_to_ob_canvas import __version__
+from chatgpt_to_ob_canvas.cli import main
 from chatgpt_to_ob_canvas.phase_load import load
 from chatgpt_to_ob_canvas.phase_write import CANVAS_NAME, write
 from tests.support import conversation, sample
@@ -17,10 +21,22 @@ from tests.support import conversation, sample
 
 def cli(*args, cwd, command=None):
     return subprocess.run([*(command or [sys.executable, "-m", "chatgpt_to_ob_canvas"]), *args], cwd=cwd,
-                          env={**os.environ, "PYTHONUTF8": "1"}, capture_output=True, encoding="utf-8")
+                          capture_output=True, encoding="utf-8")
 
 
 class CliTests(unittest.TestCase):
+    def test_utf8_streams_before_argument_parsing(self):
+        with (io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict") as stdout,
+              io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="backslashreplace") as stderr):
+            with redirect_stdout(stdout), redirect_stderr(stderr), self.assertRaises(SystemExit):
+                main(["--help"])
+            self.assertEqual((stdout.encoding, stdout.errors), ("utf-8", "strict"))
+            self.assertEqual((stderr.encoding, stderr.errors), ("utf-8", "backslashreplace"))
+
+        with redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(["--version"])
+        self.assertIn(__version__, output.getvalue())
+
     def test_all_sample_zips_and_directories_in_both_modes(self):
         # Each row gives the expected number of cards, roots, and labeled edges.
         expected = [
@@ -141,11 +157,12 @@ class CliTests(unittest.TestCase):
     def test_nonempty_output_and_invalid_prefix(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
-            out = work / "notes"
+            out = work / "笔记 📁"
             out.mkdir()
             keep = out / "existing.txt"
             keep.write_bytes(b"keep")
-            result = cli(sample(1), "-o", out, cwd=work)
+            with patch.dict(os.environ, {"PYTHONUTF8": "0", "PYTHONIOENCODING": "ascii:strict"}):
+                result = cli(sample(1), "-o", out, cwd=work)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(f"Output directory is not empty: {out}", result.stderr)
             self.assertEqual(list(out.iterdir()), [keep])

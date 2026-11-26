@@ -1,0 +1,94 @@
+name: Draft Windows portable release
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: portable-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Require a version tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if ($env:REF_TYPE -ne 'tag') {
+            throw "Select a tag in 'Use workflow from'. The selected ref '$env:RELEASE_TAG' is a $env:REF_TYPE."
+          }
+          if ($env:RELEASE_TAG -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Expected a tag in vX.Y.Z format, got '$env:RELEASE_TAG'."
+          }
+
+      - name: Check out the selected commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          architecture: x64
+
+      - name: Prepare the build environment
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check the version declared by pyproject.toml
+        run: |
+          $version = .\.venv\Scripts\python.exe -c "from setuptools.config.pyprojecttoml import read_configuration; print(read_configuration('pyproject.toml')['project']['version'])"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:RELEASE_TAG -cne "v$version") {
+            throw "Tag '$env:RELEASE_TAG' does not match project version '$version'."
+          }
+
+      - name: Install and check the project
+        run: |
+          .\.venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\.venv\Scripts\python.exe -m pip check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run unit and integration tests
+        run: |
+          # The offline suites are tests/test_*.py. Subdirectories have separate entry points.
+          $modules = @(Get-ChildItem -LiteralPath tests -Filter 'test_*.py' -File | ForEach-Object { "tests.$($_.BaseName)" })
+          if (-not $modules) { throw 'No unit or integration tests found.' }
+          .\.venv\Scripts\python.exe -m unittest -v @modules
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build the portable ZIP
+        shell: cmd
+        run: call build_portable.bat
+
+      - name: Test the packaged executable
+        run: |
+          .\.venv\Scripts\python.exe -m unittest discover -s tests/portable -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Attest the release ZIP
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/chatgpt-to-ob-canvas-x64.zip
+
+      - name: Create the draft release and upload the ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:RELEASE_TAG" "dist/chatgpt-to-ob-canvas-x64.zip" --repo "$env:GITHUB_REPOSITORY" --draft --verify-tag --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

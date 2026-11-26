@@ -8,7 +8,17 @@
 
 两种输出模式都会在 YAML 来源信息下方、卡片标题上方显示系统本地时间，例如 `11/19/2026, 2:12:52 AM`。排序保留原始时间的小数秒，正文显示到秒。时间缺失时显示 `Time unavailable`。
 
-## 安装与运行
+## Windows x64 便携版
+
+从 Releases 下载 `chatgpt-to-ob-canvas-x64.zip`，解压整个压缩包。打开解压得到的 `chatgpt-to-ob-canvas` 文件夹，在此处启动 PowerShell 即可转换导出包。
+
+```powershell
+.\chatgpt-to-ob-canvas.exe "D:\聊天\导出.zip" -o "D:\笔记\ChatGPT"
+```
+
+便携版自带 Python 运行时。移动工具时，请将 `_internal` 文件夹和 exe 一起移动。运行 `.\chatgpt-to-ob-canvas.exe --help` 可查看所有参数。
+
+## 使用 Python 安装与运行
 
 需要 Python 3.11 或更新版本。在仓库目录激活虚拟环境后，用下面的命令安装并转换一个导出包。
 
@@ -34,3 +44,24 @@ File Mode 的入口、提问和回答文件分别使用 `root-`、`request-` 和
 ## 运行测试
 
 安装项目后，在仓库根目录运行 `python -m unittest discover -v`。测试使用 `samples/` 下的导出包和临时目录。
+
+## 本地构建便携包
+
+在 Windows 上使用 x64 Python 创建项目的 `.venv`，例如运行 `py -3.14 -m venv .venv`。已有 x64 虚拟环境时，直接安装构建依赖，再双击仓库根目录的 `build_portable.bat`，或在 PowerShell 中运行它。
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\build_portable.bat
+```
+
+脚本把应用目录生成在 `dist/chatgpt-to-ob-canvas/`，并把完整目录打入 `dist/chatgpt-to-ob-canvas-x64.zip`。构建中间文件位于 `build/portable/`。在本地双击运行时，窗口会在结束时暂停。设置了 `CI` 环境变量时，脚本直接返回构建退出码。
+
+构建完成后，运行 `.\.venv\Scripts\python.exe -m unittest discover -s tests/portable -v` 可验证 ZIP 内容，并用解压后的 exe 转换样本。
+
+## 创建 GitHub 草稿 Release
+
+先将 `.github/workflows/release.yml` 加入默认分支，使 **Run workflow** 按钮可用。给包含该工作流的发行提交打上 `vX.Y.Z` 格式的 Tag 并推送。版本须与 `pyproject.toml` 声明的项目版本一致，当前版本来源是 `chatgpt_to_ob_canvas.__version__`。[GitHub 手动运行工作流说明](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
+
+在 **Actions → Draft Windows portable release → Run workflow** 的 **Use workflow from** 中选择目标 Tag，例如 `v0.1.0`。GitHub 使用所选 Tag 中的工作流，检出触发时的提交，运行测试并构建便携包。解压测试通过后，工作流为 ZIP 生成构建来源证明，并将 ZIP 上传到带有自动发行说明的草稿 Release。
+
+在 **Releases** 页面检查草稿和附件后，点击 **Publish release** 正式发布。

@@ -1,4 +1,6 @@
 import argparse
+import io
+import sys
 from zipfile import BadZipFile
 
 from . import __version__
@@ -6,6 +8,10 @@ from .pipeline import convert
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
+
     parser = argparse.ArgumentParser(
         prog="chatgpt-to-ob-canvas", description="Convert ChatGPT Exporter conversations to an Obsidian Canvas file."
     )
