@@ -6,7 +6,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from zipfile import ZipFile
 
-from chatgpt_to_ob_canvas.model import Reply, Request, Root
+from chatgpt_to_ob_canvas.model import Reply, Request, Root, walk
 from chatgpt_to_ob_canvas.phase_build_turns import build_turns
 from chatgpt_to_ob_canvas.phase_load import load
 from tests.support import conversation, raw_for, sample
@@ -82,6 +82,9 @@ class BuildTests(unittest.TestCase):
         self.assertEqual([type(w), type(a), type(b)], [Request, Reply, Reply])
         self.assertEqual(a.messages, {"chat": ["H", "A"]})
         self.assertEqual([n.messages["chat"] for n in a.children], [["X"], ["Y"]])
+        x, y = a.children
+        self.assertEqual(list(walk([root])), [(None, root), (root, u), (u, w), (u, a),
+                                              (a, x), (a, y), (u, b), (root, v)])
 
     def test_mixed_continuations_warn_and_recover_users(self):
         raw = raw_for(conversation([

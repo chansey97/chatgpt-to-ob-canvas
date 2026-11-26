@@ -10,6 +10,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from chatgpt_to_ob_canvas import __version__
+from chatgpt_to_ob_canvas.phase_load import load
 from chatgpt_to_ob_canvas.phase_write import CANVAS_NAME, write
 from tests.support import conversation, sample
 
@@ -52,15 +53,20 @@ class CliTests(unittest.TestCase):
                 self.assertEqual(Counter(e["label"] for e in edges if "label" in e), labels)
                 self.assertEqual(edges, file_canvas["edges"])
                 md_files = set()
+                root_x = {}
                 for t, f in zip(nodes, file_canvas["nodes"], strict=True):
                     self.assertEqual(t["type"], "text")
                     self.assertEqual(f["type"], "file")
                     self.assertTrue(f["file"].startswith("Imports/Chats/"))
                     filename = f["file"].removeprefix("Imports/Chats/")
+                    frontmatter, body = t["text"].split("\n---\n\n", 1)
+                    timestamp, body = body.split("\n\n", 1)
+                    self.assertRegex(timestamp, r"^\d{1,2}/\d{1,2}/\d{4}, \d{1,2}:\d{2}:\d{2} [AP]M$")
                     if t["id"] in root_ids:
-                        first_source = json.loads(t["text"].splitlines()[2].split(": ", 1)[1])
+                        first_source = json.loads(frontmatter.splitlines()[2].split(": ", 1)[1])
                         self.assertEqual(filename, f"root-{first_source}.md")
-                    elif t["text"].split("\n---\n\n", 1)[1].startswith("## You\n"):
+                        root_x[first_source] = t["x"]
+                    elif body.startswith("## You\n"):
                         self.assertTrue(filename.startswith("request-"))
                     else:
                         self.assertTrue(filename.startswith("reply-"))
@@ -68,6 +74,10 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(t["text"], (file_dir / filename).read_text(encoding="utf-8"))
                     for key in ["id", "x", "y", "width", "height"]:
                         self.assertEqual(t[key], f[key])
+                if number == 1:
+                    conversations = load(archive_path)["conversations"]
+                    earlier, later = sorted(conversations, key=lambda source: conversations[source]["create_time"])
+                    self.assertLess(root_x[earlier], root_x[later])
                 if number == 3:
                     self.assertEqual(sum(n["text"].endswith("\n\n晴天") for n in nodes), 3)
                 if number == 5:
@@ -75,6 +85,12 @@ class CliTests(unittest.TestCase):
                     v1, = (n["id"] for n in nodes if "[R05-Q0-v1]" in n["text"])
                     self.assertEqual({e["toNode"]: e.get("label") for e in edges if e["fromNode"] in root_ids},
                                      {v0: None, v1: "edit"})
+                if number == 6:
+                    original, = (n for n in nodes if "[R06-Q1-v0]" in n["text"])
+                    edited, = (n for n in nodes if "[R06-Q1-v1]" in n["text"])
+                    self.assertLess(original["x"], edited["x"])
+                    edit, = (e for e in edges if e.get("label") == "edit")
+                    self.assertEqual(edit["toNode"], edited["id"])
                 for directory, extra in [(text_dir, set()), (file_dir, md_files)]:
                     actual = {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
                     self.assertEqual(actual, {CANVAS_NAME, *resources, *extra})

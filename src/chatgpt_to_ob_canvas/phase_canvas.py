@@ -4,7 +4,7 @@ from .assets import check_relative
 from .model import walk
 
 
-def build(roots, operations, cards, positions, *, mode="text", vault_prefix=""):
+def build(card_roots, positions, *, mode="text", vault_prefix=""):
     if mode not in {"text", "file"}:
         raise ValueError(f"Unknown output mode: {mode}")
     prefix = PurePosixPath(vault_prefix.replace("\\", "/"))
@@ -15,26 +15,25 @@ def build(roots, operations, cards, positions, *, mode="text", vault_prefix=""):
     edges = []
     files = {}
     canvas_ids = {}
-    for parent, node in walk(roots):
+    for parent, card in walk(card_roots):
         card_id = f"card-{len(nodes) + 1}"
-        canvas_ids[node] = card_id
-        content = cards[node]
-        card = {"id": card_id, "type": mode, **positions[node]}
+        canvas_ids[card] = card_id
+        node = {"id": card_id, "type": mode, **positions[card]}
         if mode == "text":
-            card["text"] = content["text"]
+            node["text"] = card.text
         else:
-            filename = f"{node.kind}-{content['representative_id']}.md"
+            filename = f"{card.kind}-{card.representative_id}.md"
             check_relative(filename)
             if "/" in filename or filename in files:
                 raise ValueError(f"Cannot create a separate file for this card: {filename!r}")
-            files[filename] = content["text"]
-            card["file"] = (prefix / filename).as_posix()
-        nodes.append(card)
+            files[filename] = card.text
+            node["file"] = (prefix / filename).as_posix()
+        nodes.append(node)
         if parent is not None:
             parent_id = canvas_ids[parent]
             edge = {"id": f"edge:{parent_id}:{card_id}", "fromNode": parent_id, "fromSide": "bottom",
                     "toNode": card_id, "toSide": "top", "toEnd": "arrow"}
-            if node in operations:
-                edge["label"] = operations[node]["type"]
+            if card.incoming_label is not None:
+                edge["label"] = card.incoming_label
             edges.append(edge)
     return {"nodes": nodes, "edges": edges}, files

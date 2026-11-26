@@ -1,7 +1,7 @@
 import unicodedata
 
 from .markdown_links import LINK, segments
-from .model import Root, walk
+from .model import walk
 
 
 WIDTH = 640
@@ -30,24 +30,24 @@ def _card_height(markdown):
     return max(260, min(1200, 100 + lines * 22 + images * 340))
 
 
-def layout(roots, cards):
+def layout(card_roots):
     positions = {}
     x = 0
-    for parent, node in walk(roots):
+    for parent, card in walk(card_roots):
         if parent is None:
             y = 0
         else:
-            if isinstance(parent, Root) and x:
+            if parent.kind == "root" and x:
                 x += 220 - 80  # Keep 220 px between initial request subtrees.
             above = positions[parent]
             y = above["y"] + above["height"] + 140
-        positions[node] = {"x": x, "y": y, "width": WIDTH, "height": _card_height(cards[node]["text"])}
-        if not node.children:
+        positions[card] = {"x": x, "y": y, "width": WIDTH, "height": _card_height(card.text)}
+        if not card.children:
             x += WIDTH + 80
 
     # Leaf columns keep entire sibling subtrees disjoint even for unequal card heights.
-    for node in reversed(positions):
-        if node.children:
-            child_x = [positions[child]["x"] for child in node.children]
-            positions[node]["x"] = (min(child_x) + max(child_x)) // 2
+    for card in reversed(positions):
+        if card.children:
+            child_x = [positions[child]["x"] for child in card.children]
+            positions[card]["x"] = (min(child_x) + max(child_x)) // 2
     return positions

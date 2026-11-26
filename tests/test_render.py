@@ -4,24 +4,27 @@ import re
 import struct
 import unittest
 from contextlib import redirect_stderr
+from datetime import datetime
 from zipfile import ZipFile
 
-from chatgpt_to_ob_canvas.model import Root
+from chatgpt_to_ob_canvas.model import walk
 from chatgpt_to_ob_canvas.phase_build_turns import build_turns
 from chatgpt_to_ob_canvas.phase_load import load
 from chatgpt_to_ob_canvas.phase_merge import merge
+from chatgpt_to_ob_canvas.phase_operations import detect
 from chatgpt_to_ob_canvas.phase_render import is_explicit, render
 from tests.support import SAMPLES, conversation, raw_for, sample
 
 
 def rendered(raw):
-    return render(raw, merge(build_turns(raw)))
+    roots = merge(build_turns(raw))
+    return render(raw, roots, detect(raw, roots))
 
 
 def one_reply(fields, members=()):
     conv = conversation([("U", "root", "user"), ("A", "U", "assistant", fields)])
-    cards, resources = rendered(raw_for(conv, members=members))
-    reply, = (card["text"] for node, card in cards.items() if node.kind == "reply")
+    roots, resources = rendered(raw_for(conv, members=members))
+    reply, = (card.text for _, card in walk(roots) if card.kind == "reply")
     return reply, resources
 
 
@@ -29,9 +32,9 @@ class SampleRenderTests(unittest.TestCase):
     def test_r07_images_match_upload_dimensions_and_follow_part_order(self):
         raw = load(sample(7))
         with redirect_stderr(io.StringIO()) as warnings:
-            cards, resources = rendered(raw)
-        requests = [(node, card["text"]) for node, card in cards.items() if node.kind == "request"]
-        (first, body), (second, repeat) = requests
+            roots, resources = rendered(raw)
+        first, second = (card for _, card in walk(roots) if card.kind == "request")
+        body, repeat = first.text, second.text
         images = re.findall(r"!\[([^\]]*)\]\(([^)]+)\)", body)
         (cat, cat_path), (lion, lion_path) = images
         self.assertEqual((cat, lion), ("cat.png", "lion.png"))
@@ -46,16 +49,17 @@ class SampleRenderTests(unittest.TestCase):
                                      struct.unpack(">II", original.read(24)[16:24]))
         lines = warnings.getvalue().splitlines()
         self.assertEqual(len(lines), 3)
-        for (name, path, node), line in zip([(cat, cat_path, first), (lion, lion_path, first),
+        source, = raw["conversations"]
+        for (name, path, card), line in zip([(cat, cat_path, first), (lion, lion_path, first),
                                              ("cat(1).png", cat_path, second)], lines):
-            source, ids = next(iter(node.messages.items()))
-            for detail in ["WARNING", source, ids[0], name, path, "image type", "size in bytes", "width", "height"]:
+            for detail in ["WARNING", source, card.representative_id, name, path,
+                           "image type", "size in bytes", "width", "height"]:
                 self.assertIn(detail, line)
 
     def test_r08_markdown_math_missing_files_and_folded_extractions(self):
-        cards, resources = rendered(load(sample(8)))
+        roots, resources = rendered(load(sample(8)))
         self.assertFalse(resources)
-        all_text = "\n".join(card["text"] for card in cards.values())
+        all_text = "\n".join(card.text for _, card in walk(roots))
         for name in ["Essence Pattern.pdf", "sample-note.md", "ctoc-r08-result.md"]:
             self.assertIn(name + " (original file not included in the export)", all_text)
         visible = "\n".join(line for line in all_text.splitlines() if not line.startswith(">"))
@@ -67,9 +71,9 @@ class SampleRenderTests(unittest.TestCase):
         self.assertNotIn("sandbox:/", visible)
 
     def test_r09_single_visible_image_after_folded_tool_invocation(self):
-        cards, resources = rendered(load(sample(9)))
+        roots, resources = rendered(load(sample(9)))
         path, = resources
-        body, = (card["text"] for card in cards.values() if f"]({path})" in card["text"])
+        body, = (card.text for _, card in walk(roots) if f"]({path})" in card.text)
         self.assertEqual(body.count("](" + path + ")"), 1)
         self.assertEqual(body.count("  - conversation_id:"), 2)
         self.assertEqual(body.count("> [!note]-"), 1)
@@ -77,19 +81,72 @@ class SampleRenderTests(unittest.TestCase):
 
 
 class RenderTests(unittest.TestCase):
+    def test_sort_orders_roots_and_siblings_without_reordering_input_nodes(self):
+        rows = [("U", "root", "user"), ("A", "U", "assistant")]
+        for key, time in [("unknown-z", None), ("b", 10.9), ("a", 10.9), ("z", 10.1), ("unknown-a", None)]:
+            rows.append((key, "A", "user", {"create_time": time}))
+        raw = raw_for(conversation(rows, "z", created=10),
+                      conversation([("V", "root", "user")], "a", created=11),
+                      conversation([("W", "root", "user")], "missing", created=None))
+        roots = merge(build_turns(raw))
+        original_roots = roots.copy()
+        original_children = {node: node.children.copy() for _, node in walk(roots)}
+        card_roots, _ = render(raw, roots, detect(raw, roots))
+        self.assertEqual([root.representative_id for root in card_roots], ["z", "a", "missing"])
+        reply = card_roots[0].children[0].children[0]
+        self.assertEqual([child.representative_id for child in reply.children],
+                         ["z", "a", "b", "unknown-a", "unknown-z"])
+        self.assertEqual([child.incoming_label for child in reply.children], [None, "edit", "edit", None, None])
+        self.assertEqual(roots, original_roots)
+        for node, children in original_children.items():
+            self.assertEqual(node.children, children)
+
+    def test_timestamp_uses_the_representative_record_and_displays_system_local_time(self):
+        created = datetime(2026, 1, 8, 12, 4, 5).timestamp()
+        asked = datetime(2026, 11, 19, 2, 12, 52, 894000).timestamp()
+        thought = datetime(2026, 11, 20, 0, 5, 6, 375000).timestamp()
+        rows = [("U", "root", "user", {"create_time": asked}),
+                ("H", "U", "assistant", {"create_time": None, "channel": "analysis"}),
+                ("A", "H", "assistant", {"create_time": thought + 60})]
+        original = conversation(rows, "original", created=created)
+        branch = conversation(rows, "branch", created=thought + 120)
+        branch["mapping"]["U"]["message"]["create_time"] = asked - 60
+        branch["mapping"]["H"]["message"]["create_time"] = thought
+        raw = raw_for(branch, original)
+        (root,), _ = rendered(raw)
+        request, = root.children
+        reply, = request.children
+        for card, key, time, display, heading in [
+            (root, "original", created, "1/8/2026, 12:04:05 PM", "## Conversation root"),
+            (request, "U", asked, "11/19/2026, 2:12:52 AM", "## You"),
+            (reply, "H", thought, "11/20/2026, 12:05:06 AM", "## ChatGPT"),
+        ]:
+            with self.subTest(key=key):
+                self.assertEqual((card.representative_id, card.representative_timestamp), (key, time))
+                body = card.text.split("\n---\n\n", 1)[1]
+                self.assertEqual(body.split("\n\n")[:2], [display, heading])
+
+        del branch["mapping"]["H"]["message"]["create_time"]
+        (root,), _ = rendered(raw)
+        reply = root.children[0].children[0]
+        self.assertIsNone(reply.representative_timestamp)
+        self.assertIn("---\n\nTime unavailable\n\n## ChatGPT", reply.text)
+
     def test_root_sources_sort_by_conversation_time_then_id_with_missing_times_last(self):
         rows = [("U", "root", "user")]
         a, b, c = [conversation(rows, source) for source in "abc"]
         del a["create_time"]
         raw = raw_for(c, b, a)
         roots = merge(build_turns(raw))
-        root, = roots
         for time, expected in [(1, ["b", "c", "a"]), (None, ["a", "b", "c"])]:
             with self.subTest(time=time):
                 b["create_time"] = c["create_time"] = time
-                cards, _ = render(raw, roots)
-                self.assertEqual(cards[root]["representative_id"], expected[0])
-                self.assertEqual(re.findall(r'conversation_id: "(.)"', cards[root]["text"]), expected)
+                (root,), _ = render(raw, roots, {})
+                self.assertEqual(root.representative_id, expected[0])
+                self.assertEqual(root.representative_timestamp, time)
+                self.assertEqual(re.findall(r'conversation_id: "(.)"', root.text), expected)
+                if time is None:
+                    self.assertTrue(root.text.endswith("---\n\nTime unavailable\n\n## Conversation root"))
 
     def test_stable_topological_order_sources_and_preferred_copy(self):
         rows = [("U", "root", "user"), ("H", "U", "assistant")]
@@ -99,17 +156,16 @@ class RenderTests(unittest.TestCase):
                              source, '标题："例"\n第二行', time)
             c["mapping"]["H"]["message"]["content"]["parts"] = ["先读 " + source]
             conversations.append(c)
-        cards, _ = rendered(raw_for(*reversed(conversations)))
-        root, = (n for n in cards if isinstance(n, Root))
+        (root,), _ = rendered(raw_for(*reversed(conversations)))
         request, = root.children
         reply, = request.children
-        self.assertEqual(cards[root]["representative_id"], "z")
-        self.assertEqual(cards[request]["representative_id"], "U")
-        self.assertEqual(cards[reply]["representative_id"], "H")
-        frontmatter, body = cards[root]["text"].split("\n---\n\n")
+        self.assertEqual(root.representative_id, "z")
+        self.assertEqual(request.representative_id, "U")
+        self.assertEqual(reply.representative_id, "H")
+        frontmatter, body = root.text.split("\n---\n\n")
         self.assertEqual(re.findall(r'conversation_id: "(.)"', frontmatter), ["z", "a", "b"])
-        self.assertEqual(body, "## Conversation root")
-        body = cards[reply]["text"]
+        self.assertTrue(body.endswith("\n\n## Conversation root"))
+        body = reply.text
         self.assertEqual(re.findall(r'conversation_id: "(.)"', body), ["z", "a", "b"])
         title = re.search(r"title: (.*)", body)[1]
         self.assertEqual(json.loads(title), conversations[0]["title"])

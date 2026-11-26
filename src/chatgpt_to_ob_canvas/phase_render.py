@@ -2,11 +2,24 @@ import heapq
 import json
 import re
 from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import datetime
 from itertools import pairwise
+from math import floor
 
 from .assets import Asset, locate, media_pointer, message_assets, reference_name
 from .markdown_links import markdown_text
 from .model import Request, Root, walk
+
+
+@dataclass(eq=False)
+class Card:
+    kind: str
+    representative_id: str
+    representative_timestamp: float | None
+    text: str
+    incoming_label: str | None = None
+    children: list["Card"] = field(default_factory=list)
 
 
 def _ordered_messages(node, sources):
@@ -147,16 +160,35 @@ def _message_body(message, source, members, resources):
     return "\n".join([heading, *(f"> {line}" if line else ">" for line in body.splitlines())])
 
 
-def render(raw, roots):
+def _message_timestamp(conversations, message_id, owners):
+    for source in owners:
+        message = conversations[source]["mapping"][message_id]["message"]
+        timestamp = message.get("create_time")
+        if timestamp is not None:
+            return timestamp
+    return None
+
+
+def _format_timestamp(timestamp):
+    if timestamp is None:
+        return "Time unavailable"
+    local = datetime.fromtimestamp(floor(timestamp))
+    hour = local.hour % 12 or 12
+    period = "AM" if local.hour < 12 else "PM"
+    return f"{local.month}/{local.day}/{local.year}, {hour}:{local:%M:%S} {period}"
+
+
+def _build_card_forest(raw, roots, operations):
     conversations = raw["conversations"]
-    cards = {}
+    card_roots = []
+    cards_by_node = {}
     resources = set()
 
     def source_key(source):
         time = conversations[source].get("create_time")
         return time is None, time, source
 
-    for _, node in walk(roots):
+    for parent, node in walk(roots):
         source_ids = node.conversation_ids if isinstance(node, Root) else node.messages
         sources = sorted(source_ids, key=source_key)
         frontmatter = ["---", "sources:"]
@@ -165,18 +197,43 @@ def render(raw, roots):
             frontmatter.extend([f"  - conversation_id: {json.dumps(source, ensure_ascii=False)}",
                                 f"    title: {json.dumps(title, ensure_ascii=False)}"])
         frontmatter.append("---")
-        blocks = ["\n".join(frontmatter)]
         if isinstance(node, Root):
             representative_id = sources[0]
-            blocks.append("## Conversation root")
+            timestamp = conversations[representative_id].get("create_time")
+            blocks = ["## Conversation root"]
         else:
-            representative_id = None
-            blocks.append("## You" if isinstance(node, Request) else "## ChatGPT")
-            for message_id, owners in _ordered_messages(node, sources):
-                if representative_id is None:
-                    representative_id = message_id
+            messages = list(_ordered_messages(node, sources))
+            representative_id, owners = messages[0]
+            timestamp = _message_timestamp(conversations, representative_id, owners)
+            blocks = ["## You" if isinstance(node, Request) else "## ChatGPT"]
+            for message_id, owners in messages:
                 source = owners[0]
                 message = conversations[source]["mapping"][message_id]["message"]
                 blocks.append(_message_body(message, source, raw["members"], resources))
-        cards[node] = {"representative_id": representative_id, "text": "\n\n".join(blocks)}
-    return cards, resources
+        card = Card(
+            kind=node.kind, representative_id=representative_id, representative_timestamp=timestamp,
+            text="\n\n".join(["\n".join(frontmatter), _format_timestamp(timestamp), *blocks]),
+            incoming_label=operations[node]["type"] if node in operations else None,
+        )
+        cards_by_node[node] = card
+        if parent is None:
+            card_roots.append(card)
+        else:
+            cards_by_node[parent].children.append(card)
+    return card_roots, resources
+
+
+def _sort_card_forest(card_roots):
+    def sort_key(card):
+        timestamp = card.representative_timestamp
+        return timestamp is None, timestamp, card.representative_id
+
+    card_roots.sort(key=sort_key)
+    for _, card in walk(card_roots):
+        card.children.sort(key=sort_key)
+
+
+def render(raw, roots, operations):
+    card_roots, resources = _build_card_forest(raw, roots, operations)
+    _sort_card_forest(card_roots)
+    return card_roots, resources

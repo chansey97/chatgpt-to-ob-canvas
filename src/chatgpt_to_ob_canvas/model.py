@@ -8,9 +8,6 @@ class Node:
     kind: ClassVar[str]
     children: list["MessageNode"] = field(default_factory=list)
 
-    def ordered_children(self):
-        return sorted(self.children, key=lambda child: (child.kind, min(child.member_ids())))
-
 
 @dataclass(eq=False)
 class Root(Node):
@@ -35,10 +32,10 @@ class Reply(MessageNode):
 
 
 def walk(roots):
-    """Yield (parent, card) in Canvas preorder. Each root has no parent."""
+    """Yield (parent, node) in preorder, following the given root and child order."""
     for root in roots:
         pending = [(None, root)]
         while pending:
             parent, node = pending.pop()
             yield parent, node
-            pending.extend((node, child) for child in reversed(node.ordered_children()))
+            pending.extend((node, child) for child in reversed(node.children))
