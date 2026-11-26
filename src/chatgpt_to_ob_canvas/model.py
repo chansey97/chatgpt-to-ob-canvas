@@ -31,6 +31,16 @@ class Reply(MessageNode):
     kind = "reply"
 
 
+@dataclass(eq=False)
+class Card:
+    kind: str
+    representative_id: str
+    representative_timestamp: float | None
+    text: str
+    incoming_label: str | None = None
+    children: list["Card"] = field(default_factory=list)
+
+
 def walk(roots):
     """Yield (parent, node) in preorder, following the given root and child order."""
     for root in roots:

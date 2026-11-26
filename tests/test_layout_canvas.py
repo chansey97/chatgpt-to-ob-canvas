@@ -1,9 +1,9 @@
 import itertools
 import unittest
 
+from chatgpt_to_ob_canvas.model import Card
 from chatgpt_to_ob_canvas.phase_canvas import build
 from chatgpt_to_ob_canvas.phase_layout import layout
-from chatgpt_to_ob_canvas.phase_render import Card
 
 
 class LayoutCanvasTests(unittest.TestCase):

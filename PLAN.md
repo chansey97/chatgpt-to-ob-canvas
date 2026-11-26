@@ -68,7 +68,7 @@
 
 `pipeline.py` 依次调用各阶段的函数。
 
-`model.py` 定义第 5.2 节的 `Root`、`Request` 和 `Reply` 节点类型。
+`model.py` 定义第 5.2 节的对话树节点 `Root`、`Request`、`Reply` 和第 5.5 节的卡片类型 `Card`。
 
 `assets.py` 负责定位和读取包内资源。
 
@@ -479,10 +479,27 @@ operations = {
 
 **输出** 返回卡片树的根列表和资源集合 `(card_roots, resources)`。
 
+```python
+# model.py
+from dataclasses import dataclass, field
+
+
+@dataclass(eq=False)
+class Card:
+    kind: str
+    representative_id: str
+    representative_timestamp: float | None
+    text: str
+    incoming_label: str | None = None
+    children: list["Card"] = field(default_factory=list)
+```
+
 | 返回值 | 含义 |
 | --- | --- |
 | `card_roots: list[Card]` | 每张 Card 保存 `kind`、代表 ID（`representative_id`）、原始创建时间（`representative_timestamp`）、完整 Markdown（`text`）、入边标签（`incoming_label`）和子卡片列表（`children`） |
 | `resources: set[str]` | 正文和 callout 实际引用的包内文件相对路径 |
+
+与 `Node` 一样，`Card` 按对象身份比较和散列。布局阶段用卡片对象作为 `positions` 的键，Canvas 输出阶段用同一对象取回它的坐标和尺寸。
 
 贯穿示例中，五个 `body_*` 分别代表五张卡片的 Markdown。只有 U2 的入边带有 `branch` 标签。
 

@@ -2,24 +2,13 @@ import heapq
 import json
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import pairwise
 from math import floor
 
 from .assets import Asset, locate, media_pointer, message_assets, reference_name
 from .markdown_links import markdown_text
-from .model import Request, Root, walk
-
-
-@dataclass(eq=False)
-class Card:
-    kind: str
-    representative_id: str
-    representative_timestamp: float | None
-    text: str
-    incoming_label: str | None = None
-    children: list["Card"] = field(default_factory=list)
+from .model import Card, Request, Root, walk
 
 
 def _ordered_messages(node, sources):
