@@ -1,13 +1,14 @@
 import mimetypes
 import os
 import re
-import sys
 from collections import Counter
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import quote, unquote
 from zipfile import ZipFile
+
+from .diagnostics import report_warning
 
 
 def check_member_name(name: str):
@@ -154,7 +155,7 @@ def _same_image(attachment, part, mime):
                for a, b in (("size", "size_bytes"), ("width", "width"), ("height", "height")))
 
 
-def message_assets(members, parts, attachments, source, message_id):
+def message_assets(members, parts, attachments, source, message_id, warning_lines=None):
     """Pair attachment names with in-place media, leaving unpaired declarations to append."""
     media = {}
     media_types = {}
@@ -197,8 +198,11 @@ def message_assets(members, parts, attachments, source, message_id):
             path = asset.path or media[i].path
             if match_counts[i] == 1 and (path or not inferred):
                 if inferred:
-                    print(f"WARNING {source} / {message_id}: matched {asset.name} to {path} "
-                          "by image type, size in bytes, width, and height", file=sys.stderr)
+                    report_warning(
+                        f"{source} / {message_id}: matched {asset.name} to {path} "
+                        "by image type, size in bytes, width, and height",
+                        warning_lines,
+                    )
                 media[i] = Asset(asset.name, {path} if path else asset.candidates | media[i].candidates,
                                  asset.mime or media[i].mime)
                 continue

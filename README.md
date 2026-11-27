@@ -67,6 +67,8 @@ chatgpt-to-ob-canvas export.zip --mode file -o MyVault/Imports/ChatGPT --vault-p
 
 在 Obsidian 中打开 `Imports/ChatGPT/chatgpt-to-ob-canvas.canvas`，即可沿着连线阅读或打开对应笔记。
 
+两种模式每次成功导出都会在 Canvas 旁生成 UTF-8 日志 `chatgpt-to-ob-canvas.log`。转换时，警告会立即显示在终端，日志按相同顺序保存原文。例如，可以在日志中核对某张上传图片匹配到了哪个文件，以及匹配的依据。没有警告时，日志只有一行 `Warnings: 0`。
+
 ## Tips
 
 ### 如何在 Obsidian 中隐藏 Canvas 卡片中顶部的 YAML？

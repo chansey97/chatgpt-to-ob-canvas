@@ -67,6 +67,8 @@ chatgpt-to-ob-canvas export.zip --mode file -o MyVault/Imports/ChatGPT --vault-p
 
 Open `Imports/ChatGPT/chatgpt-to-ob-canvas.canvas` in Obsidian to follow the conversation or open individual notes.
 
+Every successful export in either mode writes a UTF-8 log named `chatgpt-to-ob-canvas.log` next to the canvas. Warnings appear in the terminal as they occur, and the log preserves them in the same order. For example, you can look up which file the tool matched to an uploaded image and why. A log with no warnings contains a single line, `Warnings: 0`.
+
 ## Tips
 
 ### How do I hide the YAML properties at the top of Canvas cards?

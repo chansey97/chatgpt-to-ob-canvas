@@ -54,6 +54,7 @@
     ├── pipeline.py
     ├── model.py
     ├── assets.py
+    ├── diagnostics.py
     ├── phase_load.py
     ├── phase_build_turns.py
     ├── phase_merge.py
@@ -109,6 +110,7 @@ chatgpt-to-ob-canvas extracted-directory -o output-file --mode file --vault-pref
 ```text
 output/
 ├── chatgpt-to-ob-canvas.canvas
+├── chatgpt-to-ob-canvas.log
 ├── root-<conversation-id>.md        # 仅 File Mode，每个 Root 一个文件
 ├── request-<user-message-id>.md     # 仅 File Mode，每个 Request 一个文件
 ├── reply-<first-message-id>.md      # 仅 File Mode，每个 Reply 一个文件
@@ -198,17 +200,18 @@ from . import (
 
 
 def convert(input_path, output_path, *, mode="text", vault_prefix=""):
+    warning_lines = []
     raw = phase_load.load(input_path)
-    local_roots = phase_build_turns.build_turns(raw)
+    local_roots = phase_build_turns.build_turns(raw, warning_lines=warning_lines)
     roots = phase_merge.merge(local_roots)
     operations = phase_operations.detect(raw, roots)
-    card_roots, resources = phase_render.render(raw, roots, operations)
+    card_roots, resources = phase_render.render(raw, roots, operations, warning_lines=warning_lines)
     positions = phase_layout.layout(card_roots)
     canvas, files = phase_canvas.build(
         card_roots, positions, mode=mode, vault_prefix=vault_prefix,
     )
     phase_write.write(
-        raw, canvas, files, resources, output_path,
+        raw, canvas, files, resources, output_path, warning_lines=warning_lines,
     )
 ```
 
@@ -920,27 +923,29 @@ files = {
 
 ### 5.8 `phase_write.write(...) → None`
 
-**用途** 写出 Canvas 和 Markdown，并复制引用的资源。
+**用途** 写出 Canvas、转换日志和 Markdown，并复制引用的资源。
 
-**输入** `raw`、`canvas`、`files`、`resources`、`output_path`。
+**输入** `raw`、`canvas`、`files`、`resources`、`output_path` 和本次转换已实时显示在 `stderr` 的警告列表 `warning_lines`。
 
 **输出** 返回 `None`，文件写入 `output_path`。
 
 **写入步骤**
 
-按第 3.2 节约定，创建或使用空输出目录，再写入三类文件：
+按第 3.2 节约定，创建或使用空输出目录。转换成功时一并交付以下文件。
 
 1. 将 `canvas` 序列化为 JSON，写入 `chatgpt-to-ob-canvas.canvas`。
 2. 遍历 `files`，在输出目录下按文件名写入对应 Markdown。
 3. 从 `raw["input_path"]` 对应的 ZIP 或目录读取 `resources` 中的资源，原样复制到输出目录。保持包内相对路径并创建所需子目录，目标须位于输出目录内。
+4. 在 Canvas 旁写出 `chatgpt-to-ob-canvas.log`，按发生顺序逐行保留警告原文。零警告时只写一行 `Warnings: 0`。写入失败时日志与其他本次产物一同回滚。
 
-Canvas 和 Markdown 使用 UTF-8。
+Canvas、日志和 Markdown 使用 UTF-8。
 
 **贯穿示例** 使用 File Mode 写入 `output`：
 
 ```text
 output/
 ├── chatgpt-to-ob-canvas.canvas
+├── chatgpt-to-ob-canvas.log
 ├── root-chat-a.md
 ├── request-U1.md
 ├── reply-H1.md

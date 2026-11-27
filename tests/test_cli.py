@@ -16,7 +16,11 @@ from chatgpt_to_ob_canvas import __version__
 from chatgpt_to_ob_canvas.cli import main
 from chatgpt_to_ob_canvas.phase_load import load
 from chatgpt_to_ob_canvas.phase_write import CANVAS_NAME, write
+from chatgpt_to_ob_canvas.pipeline import convert
 from tests.support import conversation, sample
+
+
+LOG_NAME = "chatgpt-to-ob-canvas.log"
 
 
 def cli(*args, cwd, command=None):
@@ -107,11 +111,32 @@ class CliTests(unittest.TestCase):
                     self.assertLess(original["x"], edited["x"])
                     edit, = (e for e in edges if e.get("label") == "edit")
                     self.assertEqual(edit["toNode"], edited["id"])
-                for directory, extra in [(text_dir, set()), (file_dir, md_files)]:
+                for directory, extra, result in [(text_dir, set(), text_run), (file_dir, md_files, file_run)]:
                     actual = {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
-                    self.assertEqual(actual, {CANVAS_NAME, *resources, *extra})
+                    self.assertEqual(actual, {CANVAS_NAME, LOG_NAME, *resources, *extra})
+                    self.assertEqual(len(result.stderr.splitlines()), 3 if number == 7 else 0)
+                    log = (directory / LOG_NAME).read_text(encoding="utf-8")
+                    self.assertEqual(log, result.stderr or "Warnings: 0\n")
                     for name, data in resources.items():
                         self.assertEqual((directory / name).read_bytes(), data)
+
+    def test_log_keeps_build_and_image_warnings_in_emission_order(self):
+        conv = conversation([("U", "root", "user"), ("A", "U", "assistant"),
+                             ("V", "A", "user"), ("续写", "A", "tool")], source="聊天🐈")
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            source = work / "source"
+            with ZipFile(sample(7)) as archive:
+                archive.extractall(source)
+            (source / "extra.json").write_text(json.dumps(conv), encoding="utf-8")
+            result = cli(source, cwd=work)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            first, *images = result.stderr.splitlines()
+            self.assertEqual(first, "WARNING 聊天🐈 / A: skipping non-user continuations: 续写")
+            self.assertEqual(len(images), 3)
+            for line, name in zip(images, ["cat.png", "lion.png", "cat(1).png"]):
+                self.assertIn(f": matched {name} to ", line)
+            self.assertEqual((work / "output" / LOG_NAME).read_text(encoding="utf-8"), result.stderr)
 
     def test_file_mode_reply_name_uses_first_message_in_merged_order(self):
         prompt = ("U", "root", "user")
@@ -162,9 +187,10 @@ class CliTests(unittest.TestCase):
             keep = out / "existing.txt"
             keep.write_bytes(b"keep")
             with patch.dict(os.environ, {"PYTHONUTF8": "0", "PYTHONIOENCODING": "ascii:strict"}):
-                result = cli(sample(1), "-o", out, cwd=work)
+                result = cli(sample(7), "-o", out, cwd=work)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(f"Output directory is not empty: {out}", result.stderr)
+            self.assertEqual(result.stderr.count("WARNING "), 3)
             self.assertEqual(list(out.iterdir()), [keep])
             self.assertEqual(keep.read_bytes(), b"keep")
             for prefix in ["../outside", r"C:\Vault", "/Vault"]:
@@ -192,7 +218,27 @@ class CliTests(unittest.TestCase):
                 write(raw, {}, {}, {"../outside.txt"}, output)
             self.assertFalse((work / "outside.txt").exists())
             write(raw, {}, {"U.md": "正文"}, {"used.txt"}, output)
-            self.assertEqual({p.name for p in output.iterdir()}, {CANVAS_NAME, "U.md", "used.txt"})
+            self.assertEqual({p.name for p in output.iterdir()}, {CANVAS_NAME, LOG_NAME, "U.md", "used.txt"})
+
+    def test_failed_canvas_publish_rolls_back_log_and_allows_retry(self):
+        rename = Path.rename
+
+        def fail_canvas(path, target):
+            if path.name == CANVAS_NAME:
+                raise OSError("Cannot publish Canvas")
+            return rename(path, target)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            with redirect_stderr(io.StringIO()) as first_run, patch.object(Path, "rename", fail_canvas):
+                with self.assertRaisesRegex(OSError, "Cannot publish Canvas"):
+                    convert(sample(7), output)
+            self.assertEqual(len(first_run.getvalue().splitlines()), 3)
+            self.assertEqual(list(output.iterdir()), [])
+            with redirect_stderr(io.StringIO()) as retry:
+                convert(sample(7), output)
+            self.assertEqual(retry.getvalue(), first_run.getvalue())
+            self.assertEqual((output / LOG_NAME).read_text(encoding="utf-8"), retry.getvalue())
 
     def test_zip_resource_must_have_a_valid_output_path(self):
         with tempfile.TemporaryDirectory() as tmp:

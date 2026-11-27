@@ -107,12 +107,14 @@ def _other_content(content):
     return ""
 
 
-def _message_body(message, source, members, resources):
+def _message_body(message, source, members, resources, warning_lines):
     content = message.get("content") or {}
     meta = message.get("metadata") or {}
     kind = content.get("content_type")
     parts = _parts(content)
-    media, attachments = message_assets(members, parts, meta.get("attachments") or [], source, message["id"])
+    media, attachments = message_assets(
+        members, parts, meta.get("attachments") or [], source, message["id"], warning_lines
+    )
     used = set()
     blocks = []
     fallback = _fallback(meta) if kind == "text" else ""
@@ -167,7 +169,7 @@ def _format_timestamp(timestamp):
     return f"{local.month}/{local.day}/{local.year}, {hour}:{local:%M:%S} {period}"
 
 
-def _build_card_forest(raw, roots, operations):
+def _build_card_forest(raw, roots, operations, warning_lines):
     conversations = raw["conversations"]
     card_roots = []
     cards_by_node = {}
@@ -198,7 +200,7 @@ def _build_card_forest(raw, roots, operations):
             for message_id, owners in messages:
                 source = owners[0]
                 message = conversations[source]["mapping"][message_id]["message"]
-                blocks.append(_message_body(message, source, raw["members"], resources))
+                blocks.append(_message_body(message, source, raw["members"], resources, warning_lines))
         card = Card(
             kind=node.kind, representative_id=representative_id, representative_timestamp=timestamp,
             text="\n\n".join(["\n".join(frontmatter), _format_timestamp(timestamp), *blocks]),
@@ -222,7 +224,7 @@ def _sort_card_forest(card_roots):
         card.children.sort(key=sort_key)
 
 
-def render(raw, roots, operations):
-    card_roots, resources = _build_card_forest(raw, roots, operations)
+def render(raw, roots, operations, *, warning_lines=None):
+    card_roots, resources = _build_card_forest(raw, roots, operations, warning_lines)
     _sort_card_forest(card_roots)
     return card_roots, resources

@@ -1,5 +1,4 @@
-import sys
-
+from .diagnostics import report_warning
 from .model import Reply, Request, Root
 
 
@@ -18,7 +17,7 @@ def _next_users(mapping, children):
             pending.extend(reversed(mapping[key]["children"]))
 
 
-def _build(source, mapping):
+def _build(source, mapping, warning_lines):
     root = Root(frozenset({source}))
     original_root = next((entry for entry in mapping.values() if entry["parent"] is None), None)
     if original_root is None or not original_root["children"]:
@@ -36,8 +35,10 @@ def _build(source, mapping):
             continuations = [child for child in children if not _is_user(mapping[child])]
             if len(continuations) < len(children):
                 if continuations:
-                    print(f"WARNING {source} / {key}: skipping non-user continuations: {', '.join(continuations)}",
-                          file=sys.stderr)
+                    report_warning(
+                        f"{source} / {key}: skipping non-user continuations: {', '.join(continuations)}",
+                        warning_lines,
+                    )
                     children = list(_next_users(mapping, children))
                 break
             if len(continuations) != 1:
@@ -49,5 +50,5 @@ def _build(source, mapping):
     return root
 
 
-def build_turns(raw):
-    return [_build(source, conv["mapping"]) for source, conv in raw["conversations"].items()]
+def build_turns(raw, *, warning_lines=None):
+    return [_build(source, conv["mapping"], warning_lines) for source, conv in raw["conversations"].items()]

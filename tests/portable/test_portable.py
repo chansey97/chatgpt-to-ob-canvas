@@ -60,6 +60,8 @@ class PortableTests(unittest.TestCase):
             shutil.copyfile(sample(7), source)
             result = run(source, "-o", output)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(result.stderr.splitlines()), 3)
+            self.assertEqual((output / f"{APP}.log").read_text(encoding="utf-8"), result.stderr)
             canvas = json.loads((output / f"{APP}.canvas").read_text(encoding="utf-8"))
             self.assertTrue(any("[R07-Q1]" in card["text"] for card in canvas["nodes"]))
             with ZipFile(source) as archive:

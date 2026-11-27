@@ -8,9 +8,10 @@ from .assets import check_relative, open_archive, open_member
 
 
 CANVAS_NAME = "chatgpt-to-ob-canvas.canvas"
+LOG_NAME = "chatgpt-to-ob-canvas.log"
 
 
-def write(raw, canvas, files, resources, output_path):
+def write(raw, canvas, files, resources, output_path, *, warning_lines=()):
     output = Path(output_path)
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
@@ -25,6 +26,9 @@ def write(raw, canvas, files, resources, output_path):
         with (stage / CANVAS_NAME).open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(canvas, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
+        with (stage / LOG_NAME).open("x", encoding="utf-8", newline="\n") as stream:
+            for line in warning_lines or ("Warnings: 0",):
+                stream.write(line + "\n")
         with open_archive(path) as archive:
             for name in sorted(resources):
                 if name not in raw["members"]:
