@@ -1,3 +1,5 @@
+[简体中文](./README.md) | [English](./README.en.md)
+
 # chatgpt-to-ob-canvas
 
 把 ChatGPT Exporter 导出的聊天记录在本地转换成 Obsidian Canvas。你可以从入口卡开始，沿着连线阅读对话，查看一个提问如何演变出多个回答和分支。
