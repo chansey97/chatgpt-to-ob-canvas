@@ -64,3 +64,25 @@ chatgpt-to-ob-canvas export.zip --mode file -o MyVault/Imports/ChatGPT --vault-p
 ```
 
 在 Obsidian 中打开 `Imports/ChatGPT/chatgpt-to-ob-canvas.canvas`，即可沿着连线阅读或打开对应笔记。
+
+## Tips
+
+### 如何在 Obsidian 中隐藏 Canvas 卡片中顶部的 YAML？
+
+1. 在 Obsidian 中打开 **设置 → 外观（Appearance）**。
+2. 滚动到页面底部的 **CSS 代码片段（CSS snippets）**，点击文件夹图标。
+3. 在打开的文件夹中新建 `canvas-hide-yaml.css`，粘贴以下代码并保存。
+
+   ```css
+   /* Hide Properties when a card is unfocused or selected */
+   .canvas-node {
+       --metadata-display-reading: none;
+   }
+
+   /* Hide Properties in edit mode */
+   .mod-inside-iframe {
+       --metadata-display-editing: none;
+   }
+   ```
+
+参考 [Obsidian 论坛讨论](https://forum.obsidian.md/t/allow-users-to-view-note-properties-when-inserted-into-a-canvas/67231/10)及[包含 CSS 示例的回复](https://forum.obsidian.md/t/allow-users-to-view-note-properties-when-inserted-into-a-canvas/67231/11)。
