@@ -86,7 +86,7 @@ Linux/macOS 使用 `.venv/bin/python`。激活虚拟环境后，可以直接使�
 ### 3.2 命令行接口
 
 ```text
-chatgpt-to-ob-canvas INPUT [-o OUTPUT] [--mode {text,file}] [--vault-prefix PATH]
+chatgpt-to-ob-canvas INPUT [-o OUTPUT] [--mode {text,file}] [--vault-prefix PATH] [--write-log]
 ```
 
 | 参数 | 默认值 | 含义 |
@@ -95,6 +95,7 @@ chatgpt-to-ob-canvas INPUT [-o OUTPUT] [--mode {text,file}] [--vault-prefix PATH
 | `-o, --output` | `output` | 新建或空输出目录 |
 | `--mode` | `text` | `text` 将 Markdown 嵌入 Canvas，`file` 为每张卡片生成独立 Markdown 文件 |
 | `--vault-prefix` | 空字符串 | File Mode 的 Canvas `file` 字段使用此前缀，指向输出目录在 Vault 内的位置 |
+| `--write-log` | 关闭 | 成功导出时在 Canvas 旁保存警告日志，两种模式均可使用 |
 
 提供 `--help` 和 `--version`。相对输入、输出路径以进程工作目录为基准。`vault_prefix` 使用 Vault 内的相对路径，内部统一为 `/`。
 
@@ -110,7 +111,7 @@ chatgpt-to-ob-canvas extracted-directory -o output-file --mode file --vault-pref
 ```text
 output/
 ├── chatgpt-to-ob-canvas.canvas
-├── chatgpt-to-ob-canvas.log
+├── chatgpt-to-ob-canvas.log         # 仅在指定 --write-log 时生成
 ├── root-<conversation-id>.md        # 仅 File Mode，每个 Root 一个文件
 ├── request-<user-message-id>.md     # 仅 File Mode，每个 Request 一个文件
 ├── reply-<first-message-id>.md      # 仅 File Mode，每个 Reply 一个文件
@@ -199,8 +200,8 @@ from . import (
 )
 
 
-def convert(input_path, output_path, *, mode="text", vault_prefix=""):
-    warning_lines = []
+def convert(input_path, output_path, *, mode="text", vault_prefix="", write_log=False):
+    warning_lines = [] if write_log else None
     raw = phase_load.load(input_path)
     local_roots = phase_build_turns.build_turns(raw, warning_lines=warning_lines)
     roots = phase_merge.merge(local_roots)
@@ -923,9 +924,9 @@ files = {
 
 ### 5.8 `phase_write.write(...) → None`
 
-**用途** 写出 Canvas、转换日志和 Markdown，并复制引用的资源。
+**用途** 写出 Canvas、可选的警告日志和 Markdown，并复制引用的资源。
 
-**输入** `raw`、`canvas`、`files`、`resources`、`output_path` 和本次转换已实时显示在 `stderr` 的警告列表 `warning_lines`。
+**输入** `raw`、`canvas`、`files`、`resources`、`output_path` 和 `warning_lines`。警告始终实时显示在 `stderr`。`warning_lines` 默认为 `None`，表示文件日志关闭。指定 `--write-log` 时，此列表保存本次转换的警告原文。
 
 **输出** 返回 `None`，文件写入 `output_path`。
 
@@ -936,11 +937,11 @@ files = {
 1. 将 `canvas` 序列化为 JSON，写入 `chatgpt-to-ob-canvas.canvas`。
 2. 遍历 `files`，在输出目录下按文件名写入对应 Markdown。
 3. 从 `raw["input_path"]` 对应的 ZIP 或目录读取 `resources` 中的资源，原样复制到输出目录。保持包内相对路径并创建所需子目录，目标须位于输出目录内。
-4. 在 Canvas 旁写出 `chatgpt-to-ob-canvas.log`，按发生顺序逐行保留警告原文。零警告时只写一行 `Warnings: 0`。写入失败时日志与其他本次产物一同回滚。
+4. 指定 `--write-log` 时，在 Canvas 旁写出 `chatgpt-to-ob-canvas.log`，按发生顺序逐行保留警告原文。零警告时只写一行 `Warnings: 0`。写入失败时日志与其他本次产物一同回滚。
 
 Canvas、日志和 Markdown 使用 UTF-8。
 
-**贯穿示例** 使用 File Mode 写入 `output`：
+**贯穿示例** 使用 File Mode 并指定 `--write-log` 时，`output` 中的文件如下。
 
 ```text
 output/

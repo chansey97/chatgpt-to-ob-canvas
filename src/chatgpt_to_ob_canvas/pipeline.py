@@ -10,8 +10,8 @@ from . import (
 )
 
 
-def convert(input_path, output_path, *, mode="text", vault_prefix=""):
-    warning_lines = []
+def convert(input_path, output_path, *, mode="text", vault_prefix="", write_log=False):
+    warning_lines = [] if write_log else None
     raw = phase_load.load(input_path)
     local_roots = phase_build_turns.build_turns(raw, warning_lines=warning_lines)
     roots = phase_merge.merge(local_roots)

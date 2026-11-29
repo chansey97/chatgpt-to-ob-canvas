@@ -44,6 +44,7 @@ python -m pip install .
 | `-o DIR`、`--output DIR` | 输出到新目录或空目录，默认为 `output`。 |
 | `--mode {text,file}` | `text` 将正文嵌入 Canvas（默认），`file` 为每张卡片生成独立 Markdown 文件。 |
 | `--vault-prefix PATH` | File Mode 下，输出目录相对于 Obsidian 仓库（Vault）根目录的路径。直接输出到 Vault 根目录时可省略。 |
+| `--write-log` | 在 Canvas 旁保存警告日志。默认关闭，两种模式均可使用。 |
 | `-h`、`--help` | 查看命令帮助。 |
 | `--version` | 查看版本号。 |
 
@@ -67,7 +68,7 @@ chatgpt-to-ob-canvas export.zip --mode file -o MyVault/Imports/ChatGPT --vault-p
 
 在 Obsidian 中打开 `Imports/ChatGPT/chatgpt-to-ob-canvas.canvas`，即可沿着连线阅读或打开对应笔记。
 
-两种模式每次成功导出都会在 Canvas 旁生成 UTF-8 日志 `chatgpt-to-ob-canvas.log`。转换时，警告会立即显示在终端，日志按相同顺序保存原文。例如，可以在日志中核对某张上传图片匹配到了哪个文件，以及匹配的依据。没有警告时，日志只有一行 `Warnings: 0`。
+转换时，警告会立即显示在终端。要同时保存这些警告，可运行 `chatgpt-to-ob-canvas export.zip -o output --write-log`。成功导出后，Canvas 旁的 UTF-8 文件 `chatgpt-to-ob-canvas.log` 会按发生顺序保留警告原文。例如，可以在日志中核对某张上传图片匹配到了哪个文件，以及匹配的依据。没有警告时，日志只有一行 `Warnings: 0`。
 
 ## Tips
 

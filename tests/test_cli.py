@@ -113,12 +113,21 @@ class CliTests(unittest.TestCase):
                     self.assertEqual(edit["toNode"], edited["id"])
                 for directory, extra, result in [(text_dir, set(), text_run), (file_dir, md_files, file_run)]:
                     actual = {p.relative_to(directory).as_posix() for p in directory.rglob("*") if p.is_file()}
-                    self.assertEqual(actual, {CANVAS_NAME, LOG_NAME, *resources, *extra})
+                    self.assertEqual(actual, {CANVAS_NAME, *resources, *extra})
                     self.assertEqual(len(result.stderr.splitlines()), 3 if number == 7 else 0)
-                    log = (directory / LOG_NAME).read_text(encoding="utf-8")
-                    self.assertEqual(log, result.stderr or "Warnings: 0\n")
                     for name, data in resources.items():
                         self.assertEqual((directory / name).read_bytes(), data)
+
+    def test_write_log_in_both_modes_with_and_without_warnings(self):
+        for mode in ("text", "file"):
+            for number, count in [(7, 3), (8, 0)]:
+                with self.subTest(mode=mode, sample=number), tempfile.TemporaryDirectory() as tmp:
+                    work = Path(tmp)
+                    result = cli(sample(number), "--mode", mode, "--write-log", cwd=work)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(len(result.stderr.splitlines()), count)
+                    log = (work / "output" / LOG_NAME).read_text(encoding="utf-8")
+                    self.assertEqual(log, result.stderr or "Warnings: 0\n")
 
     def test_log_keeps_build_and_image_warnings_in_emission_order(self):
         conv = conversation([("U", "root", "user"), ("A", "U", "assistant"),
@@ -129,7 +138,7 @@ class CliTests(unittest.TestCase):
             with ZipFile(sample(7)) as archive:
                 archive.extractall(source)
             (source / "extra.json").write_text(json.dumps(conv), encoding="utf-8")
-            result = cli(source, cwd=work)
+            result = cli(source, "--write-log", cwd=work)
             self.assertEqual(result.returncode, 0, result.stderr)
             first, *images = result.stderr.splitlines()
             self.assertEqual(first, "WARNING 聊天🐈 / A: skipping non-user continuations: 续写")
@@ -173,6 +182,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(help_result.returncode, 0)
             self.assertIn("Export ZIP file or extracted directory", help_result.stdout)
             self.assertIn("--vault-prefix", help_result.stdout)
+            self.assertIn("--write-log", help_result.stdout)
             shutil.copyfile(sample(1), work / "聊天.zip")
             (work / "notes").mkdir()
             result = cli("聊天.zip", "--output", "notes", command=[executable], cwd=work)
@@ -187,7 +197,7 @@ class CliTests(unittest.TestCase):
             keep = out / "existing.txt"
             keep.write_bytes(b"keep")
             with patch.dict(os.environ, {"PYTHONUTF8": "0", "PYTHONIOENCODING": "ascii:strict"}):
-                result = cli(sample(7), "-o", out, cwd=work)
+                result = cli(sample(7), "-o", out, "--write-log", cwd=work)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(f"Output directory is not empty: {out}", result.stderr)
             self.assertEqual(result.stderr.count("WARNING "), 3)
@@ -218,7 +228,7 @@ class CliTests(unittest.TestCase):
                 write(raw, {}, {}, {"../outside.txt"}, output)
             self.assertFalse((work / "outside.txt").exists())
             write(raw, {}, {"U.md": "正文"}, {"used.txt"}, output)
-            self.assertEqual({p.name for p in output.iterdir()}, {CANVAS_NAME, LOG_NAME, "U.md", "used.txt"})
+            self.assertEqual({p.name for p in output.iterdir()}, {CANVAS_NAME, "U.md", "used.txt"})
 
     def test_failed_canvas_publish_rolls_back_log_and_allows_retry(self):
         rename = Path.rename
@@ -232,11 +242,11 @@ class CliTests(unittest.TestCase):
             output = Path(tmp) / "output"
             with redirect_stderr(io.StringIO()) as first_run, patch.object(Path, "rename", fail_canvas):
                 with self.assertRaisesRegex(OSError, "Cannot publish Canvas"):
-                    convert(sample(7), output)
+                    convert(sample(7), output, write_log=True)
             self.assertEqual(len(first_run.getvalue().splitlines()), 3)
             self.assertEqual(list(output.iterdir()), [])
             with redirect_stderr(io.StringIO()) as retry:
-                convert(sample(7), output)
+                convert(sample(7), output, write_log=True)
             self.assertEqual(retry.getvalue(), first_run.getvalue())
             self.assertEqual((output / LOG_NAME).read_text(encoding="utf-8"), retry.getvalue())
 

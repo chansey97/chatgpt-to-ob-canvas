@@ -54,6 +54,7 @@ class PortableTests(unittest.TestCase):
             result = run("--help")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("--vault-prefix", result.stdout)
+            self.assertIn("--write-log", result.stdout)
 
             source = work / "聊天 图片 🐈.zip"
             output = work / "导出 结果 📁"
@@ -61,13 +62,19 @@ class PortableTests(unittest.TestCase):
             result = run(source, "-o", output)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(len(result.stderr.splitlines()), 3)
-            self.assertEqual((output / f"{APP}.log").read_text(encoding="utf-8"), result.stderr)
+            self.assertFalse((output / f"{APP}.log").exists())
             canvas = json.loads((output / f"{APP}.canvas").read_text(encoding="utf-8"))
             self.assertTrue(any("[R07-Q1]" in card["text"] for card in canvas["nodes"]))
             with ZipFile(source) as archive:
                 for name in archive.namelist():
                     if name.startswith("assets/") and not name.endswith("/"):
                         self.assertEqual((output / name).read_bytes(), archive.read(name))
+
+            logged_output = work / "with-log"
+            logged = run(source, "-o", logged_output, "--write-log")
+            self.assertEqual(logged.returncode, 0, logged.stderr)
+            self.assertEqual(logged.stderr, result.stderr)
+            self.assertEqual((logged_output / f"{APP}.log").read_text(encoding="utf-8"), logged.stderr)
 
             error_log = work / "stderr.txt"
             with error_log.open("wb") as log:

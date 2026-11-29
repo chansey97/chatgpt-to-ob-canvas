@@ -44,6 +44,7 @@ python -m pip install .
 | `-o DIR`, `--output DIR` | Write to a new or empty directory. Defaults to `output`. |
 | `--mode {text,file}` | `text` embeds the card contents in the canvas (default). `file` writes a separate Markdown file for each card. |
 | `--vault-prefix PATH` | In File Mode, the path from the Obsidian vault root to the output directory. Omit it when writing directly to the vault root. |
+| `--write-log` | Save a warning log next to the canvas. Available in both modes and off by default. |
 | `-h`, `--help` | Show command-line help. |
 | `--version` | Show the version number. |
 
@@ -67,7 +68,7 @@ chatgpt-to-ob-canvas export.zip --mode file -o MyVault/Imports/ChatGPT --vault-p
 
 Open `Imports/ChatGPT/chatgpt-to-ob-canvas.canvas` in Obsidian to follow the conversation or open individual notes.
 
-Every successful export in either mode writes a UTF-8 log named `chatgpt-to-ob-canvas.log` next to the canvas. Warnings appear in the terminal as they occur, and the log preserves them in the same order. For example, you can look up which file the tool matched to an uploaded image and why. A log with no warnings contains a single line, `Warnings: 0`.
+Warnings appear in the terminal as they occur. To save a copy, run `chatgpt-to-ob-canvas export.zip -o output --write-log`. On success, the UTF-8 file `chatgpt-to-ob-canvas.log` next to the canvas lists the warnings in the same order. For example, you can look up which file the tool matched to an uploaded image and why. A log with no warnings contains a single line, `Warnings: 0`.
 
 ## Tips
 
