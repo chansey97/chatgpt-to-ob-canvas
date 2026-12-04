@@ -1,5 +1,7 @@
 [简体中文](./README.md) | [English](./README.en.md)
 
+Use https://github.com/chansey97/obsidian-chatgpt-to-canvas instead.
+
 # chatgpt-to-ob-canvas
 
 Convert chats saved with ChatGPT Exporter into an Obsidian Canvas on your own computer. Start at a root card and follow the connections to see how a single question led to different replies and conversation branches.
@@ -83,7 +85,7 @@ Warnings appear in the terminal as they occur. To save a copy, run `chatgpt-to-o
    .canvas-node {
        --metadata-display-reading: none;
    }
-
+   
    /* Hide Properties in edit mode */
    .mod-inside-iframe {
        --metadata-display-editing: none;

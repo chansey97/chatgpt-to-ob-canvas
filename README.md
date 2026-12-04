@@ -1,5 +1,7 @@
 [简体中文](./README.md) | [English](./README.en.md)
 
+Use https://github.com/chansey97/obsidian-chatgpt-to-canvas instead.
+
 # chatgpt-to-ob-canvas
 
 把 ChatGPT Exporter 导出的聊天记录在本地转换成 Obsidian Canvas。你可以从入口卡开始，沿着连线阅读对话，查看一个提问如何演变出多个回答和分支。
@@ -83,7 +85,7 @@ chatgpt-to-ob-canvas export.zip --mode file -o MyVault/Imports/ChatGPT --vault-p
    .canvas-node {
        --metadata-display-reading: none;
    }
-
+   
    /* Hide Properties in edit mode */
    .mod-inside-iframe {
        --metadata-display-editing: none;
